@@ -34,6 +34,7 @@
 #include <RegistrarDefs.h>
 #include <Resources.h>
 #include <Roster.h>
+#include <String.h>
 #include <Window.h>
 
 #include <AppMisc.h>
@@ -41,6 +42,7 @@
 #include <Server.h>
 #include <AppServerLink.h>
 #include <AutoLocker.h>
+#include <InterfacePrivate.h>
 #include <BitmapPrivate.h>
 #include <DraggerPrivate.h>
 #include <LaunchDaemonDefs.h>
@@ -1138,6 +1140,29 @@ BApplication::DispatchMessage(BMessage* message, BHandler* handler)
 
 		case B_COLORS_UPDATED:
 		{
+			AutoLocker<BLooperList> listLock(gLooperList);
+			if (!listLock.IsLocked())
+				break;
+
+			BWindow* window = NULL;
+			uint32 count = gLooperList.CountLoopers();
+			for (uint32 index = 0; index < count; ++index) {
+				window = dynamic_cast<BWindow*>(gLooperList.LooperAt(index));
+				if (window == NULL || (window != NULL && window->fOffscreen))
+					continue;
+				window->PostMessage(message);
+			}
+			break;
+		}
+
+		case _CONTROL_LOOK_UPDATED_:
+		{
+			BString path;
+			message->FindString("control_look", &path);
+			// Switch this process first so window invalidation draws
+			// with the new look.
+			BPrivate::switch_control_look(path);
+
 			AutoLocker<BLooperList> listLock(gLooperList);
 			if (!listLock.IsLocked())
 				break;

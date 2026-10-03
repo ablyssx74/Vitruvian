@@ -1007,6 +1007,18 @@ BWindow::MessageReceived(BMessage* message)
 }
 
 
+static void
+_InvalidateAllViews(BView* view)
+{
+	if (view == NULL)
+		return;
+	for (BView* child = view->ChildAt(0); child != NULL;
+			child = child->NextSibling())
+		_InvalidateAllViews(child);
+	view->Invalidate();
+}
+
+
 void
 BWindow::DispatchMessage(BMessage* message, BHandler* target)
 {
@@ -1382,6 +1394,18 @@ FrameMoved(origin);
 		case B_COLORS_UPDATED:
 		{
 			fTopView->_ColorsUpdated(message);
+			target->MessageReceived(message);
+			break;
+		}
+
+		case _CONTROL_LOOK_UPDATED_:
+		{
+			// Control look change: sizes may differ, so every view
+			// redraws and layouts recompute down the tree.
+			if (fTopView != NULL) {
+				fTopView->InvalidateLayout(true);
+				_InvalidateAllViews(fTopView);
+			}
 			target->MessageReceived(message);
 			break;
 		}

@@ -827,6 +827,20 @@ Desktop::BroadcastToAllApps(int32 code)
 }
 
 
+/*!	\brief Send a message with attachments to all applications.
+*/
+void
+Desktop::BroadcastMessageToAllApps(const BMessage& message)
+{
+	BAutolock locker(fApplicationsLock);
+
+	for (int32 i = fApplications.CountItems(); i-- > 0;) {
+		fApplications.ItemAt(i)->SendMessageToClient(
+			const_cast<BMessage*>(&message));
+	}
+}
+
+
 /*!	\brief Send a quick (no attachments) message to all windows.
 */
 void

@@ -746,6 +746,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					error = settings.SetControlLook(path.String());
 				} else
 					error = B_NOT_ALLOWED;
+				if (error == B_OK) {
+					BMessage clientMessage(_CONTROL_LOOK_UPDATED_);
+					clientMessage.AddString("control_look", path.String());
+					fDesktop->BroadcastMessageToAllApps(clientMessage);
+				}
 			}
 
 			fLink.StartMessage(error);
