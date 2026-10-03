@@ -199,11 +199,17 @@ BControlLook::GetScrollBarWidth(orientation orientation)
 }
 
 
+BMessage BControlLook::sSharedBackgroundInfo;
+int32 BControlLook::sSharedWorkspace = -1;
+
+
 void
 BControlLook::SetBackgroundInfo(const BMessage& backgroundInfo)
 {
 	fBackgroundInfo = backgroundInfo;
 	fCachedWorkspace = -1;
+	sSharedBackgroundInfo = backgroundInfo;
+	sSharedWorkspace = -1;
 }
 
 

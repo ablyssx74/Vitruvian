@@ -28,6 +28,7 @@ target_sources(be PRIVATE
 	ColumnTypes.cpp
 	Control.cpp
 	ControlLook.cpp
+	ControlLookProxy.cpp
 	DecimalSpinner.cpp
 	DecorInfo.cpp
 	Deskbar.cpp

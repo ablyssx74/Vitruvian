@@ -26,7 +26,12 @@ class BView;
 namespace BPrivate {
 
 
+class ControlLookProxy;
+
+
 class BControlLook {
+	friend class ControlLookProxy;
+
 public:
 								BControlLook();
 	virtual						~BControlLook();
@@ -450,6 +455,12 @@ private:
 protected:
 			int32				fCachedWorkspace;
 			BMessage			fBackgroundInfo;
+
+			// Published by SetBackgroundInfo. be_control_look is a proxy
+			// and this method is not virtual, so implementations that are
+			// not `this` must read the shared copy instead of the members.
+			static BMessage		sSharedBackgroundInfo;
+			static int32		sSharedWorkspace;
 
 			uint32				_reserved[20];
 };

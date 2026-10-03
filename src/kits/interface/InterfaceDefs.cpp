@@ -56,6 +56,8 @@
 #include <WidthBuffer.h>
 #include <WindowInfo.h>
 
+#include "ControlLookProxy.h"
+
 
 using namespace BPrivate;
 
@@ -210,7 +212,7 @@ static const char* kColorNames[kColorWhichCount] = {
 	NULL
 };
 
-static image_id sControlLookAddon = -1;
+static BPrivate::ControlLookProxy* sControlLookProxy = NULL;
 
 
 namespace BPrivate {
@@ -1548,24 +1550,20 @@ _init_interface_kit_()
 	if (be_clipboard == NULL)
 		be_clipboard = new BClipboard(NULL);
 
-	BString path;
-	if (get_control_look(path) && path.Length() > 0) {
-		BControlLook* (*instantiate)(image_id);
-
-		sControlLookAddon = load_add_on(path.String());
-		if (sControlLookAddon >= 0
-			&& get_image_symbol(sControlLookAddon,
-				"instantiate_control_look",
-				B_SYMBOL_TYPE_TEXT, (void **)&instantiate) == B_OK) {
-			be_control_look = instantiate(sControlLookAddon);
-			if (be_control_look == NULL) {
-				unload_add_on(sControlLookAddon);
-				sControlLookAddon = -1;
-			}
-		}
+	// Stable address: apps keep this pointer for the life of the process.
+	sControlLookProxy = new (std::nothrow) BPrivate::ControlLookProxy();
+	if (sControlLookProxy == NULL)
+		return B_NO_MEMORY;
+	if (sControlLookProxy->Initialize() != B_OK) {
+		delete sControlLookProxy;
+		sControlLookProxy = NULL;
+		return B_NO_MEMORY;
 	}
-	if (be_control_look == NULL)
-		be_control_look = new HaikuControlLook();
+	be_control_look = sControlLookProxy;
+
+	BString path;
+	if (get_control_look(path) && path.Length() > 0)
+		sControlLookProxy->SwitchTo(path);
 
 	_init_global_fonts_();
 
@@ -1595,15 +1593,12 @@ _fini_interface_kit_()
 	delete BPrivate::gWidthBuffer;
 	BPrivate::gWidthBuffer = NULL;
 
-	delete be_control_look;
+	// Drain in-flight calls, then free cached implementations and add-ons.
+	// The proxy itself is never deleted; apps may still hold the pointer.
+	if (sControlLookProxy != NULL)
+		sControlLookProxy->Shutdown();
+	sControlLookProxy = NULL;
 	be_control_look = NULL;
-
-	// Note: if we ever want to support live switching, we cannot just unload
-	// the old one since some thread might still be in a method of the object.
-	// maybe locking/unlocking all loopers around would ensure proper exit.
-	if (sControlLookAddon >= 0)
-		unload_add_on(sControlLookAddon);
-	sControlLookAddon = -1;
 
 	// TODO: Anything else?
 
@@ -1711,6 +1706,18 @@ set_control_look(const BString& path)
 		return B_ERROR;
 
 	return error;
+}
+
+
+/*!	Switch this process to \a path ("" = built-in look). Used when
+	app_server broadcasts a control look change.
+*/
+status_t
+switch_control_look(const BString& path)
+{
+	if (sControlLookProxy == NULL)
+		return B_ERROR;
+	return sControlLookProxy->SwitchTo(path);
 }
 
 

@@ -2262,18 +2262,18 @@ HaikuControlLook::DrawLabel(BView* view, const char* label, const rgb_color& bas
 		}
 
 		// drawing occurs on the desktop
-		if (fCachedWorkspace != current_workspace()) {
+		if (sSharedWorkspace != current_workspace()) {
 			int8 indice = 0;
 			int32 mask;
 			bool tmpOutline;
-			while (fBackgroundInfo.FindInt32("be:bgndimginfoworkspaces",
+			while (sSharedBackgroundInfo.FindInt32("be:bgndimginfoworkspaces",
 					indice, &mask) == B_OK
-				&& fBackgroundInfo.FindBool("be:bgndimginfoerasetext",
+				&& sSharedBackgroundInfo.FindBool("be:bgndimginfoerasetext",
 					indice, &tmpOutline) == B_OK) {
 
 				if (((1 << current_workspace()) & mask) != 0) {
 					fCachedOutline = tmpOutline;
-					fCachedWorkspace = current_workspace();
+					sSharedWorkspace = current_workspace();
 					break;
 				}
 				indice++;
