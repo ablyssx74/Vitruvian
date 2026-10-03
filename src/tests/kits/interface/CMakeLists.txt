@@ -45,6 +45,9 @@ Test(ChannelSliderTest SOURCES ChannelSliderTest.cpp)
 
 Test(ControlLookTest SOURCES ControlLookTest.cpp)
 
+Test(ControlLookStressTest SOURCES ControlLookStressTest.cpp
+	LIBS be root)
+
 Test(ClippingPlusRedraw SOURCES ClippingPlusRedraw.cpp)
 
 Test(DrawBitmapTest SOURCES bbitmap/DrawBitmapTest.cpp)
