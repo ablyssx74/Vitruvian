@@ -43,7 +43,11 @@ struct NvidiaJob {
 bool
 NvidiaDriverEnabled()
 {
-	return access(kEnabledMarker, F_OK) == 0;
+	// The marker is written by vos-nvidia-enable. An NVIDIA bundle (vos-bundle)
+	// on a stateless image writes none (it would make the DKMS hook run), so
+	// a loaded nvidia module counts too: the driver in use is the proprietary one.
+	return access(kEnabledMarker, F_OK) == 0
+		|| access("/sys/module/nvidia", F_OK) == 0;
 }
 
 
