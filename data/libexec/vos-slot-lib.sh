@@ -116,3 +116,77 @@ vos_slot_prepare() {
 	umount "$T/efi"
 	VOS_SLOT_KVER=$_sp_kver
 }
+
+# vos_write_grub_cfg DEST: write the A/B boot menu (grub.cfg) to DEST. The menu is part of the
+# image, so an upgrade rewrites it from the NEW image (upgrade-system) and a fresh install
+# writes it from the installer. The grubenv next to it (vos_slot, vos_next, vos_extra) is not touched.
+vos_write_grub_cfg() {
+	cat > "$1.part" <<'XEOF3'
+# V\OS A/B boot. grubenv (this directory) holds:
+#   vos_slot   the slot that is known to boot (a or b)
+#   vos_next   set by upgrade-system: try this slot once. GRUB clears it before booting, so
+#              if the new system never calls vos-boot-good the next boot is vos_slot again.
+#   vos_extra  extra kernel arguments (empty normally)
+# Kernels and initrds live on the ESP (/vos/a, /vos/b): GRUB never has to read xfs.
+insmod all_video
+set timeout=3
+set default=0
+load_env
+if [ -z "$vos_slot" ]; then set vos_slot=a; fi
+set vos_boot=$vos_slot
+if [ -n "$vos_next" ]; then
+    set vos_boot=$vos_next
+    set vos_next=
+    save_env vos_next
+fi
+if [ "$vos_boot" = a ]; then set vos_other=b; else set vos_other=a; fi
+# Default boot tweaks: cryptomgr.notests skips the kernel crypto self-tests (faster boot),
+# rcupdate.rcu_expedited=1 shortens RCU grace periods (faster boot, module loads).
+set vos_cmd="ro vos.stateless console=tty0 console=ttyS0,115200 cryptomgr.notests rcupdate.rcu_expedited=1 $vos_extra"
+
+menuentry 'V\OS' {
+    search --no-floppy --label --set=root VOSESP
+    set vos_bundle_args=
+    if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3 systemd.show_status=false
+    initrd /vos/$vos_boot/initrd.img
+}
+menuentry 'V\OS previous version' {
+    search --no-floppy --label --set=root VOSESP
+    set vos_bundle_args=
+    if [ -f /vos/$vos_other/args ]; then source /vos/$vos_other/args; fi
+    linux /vos/$vos_other/vmlinuz root=LABEL=vos-$vos_other $vos_cmd $vos_bundle_args quiet splash loglevel=3
+    initrd /vos/$vos_other/initrd.img
+}
+menuentry 'V\OS reset settings (/etc back to the defaults)' {
+    search --no-floppy --label --set=root VOSESP
+    set vos_bundle_args=
+    if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args vos.reset-etc quiet splash loglevel=3
+    initrd /vos/$vos_boot/initrd.img
+}
+menuentry 'V\OS (full initramfs: try this if the first entry does not find the disk)' {
+    insmod part_gpt
+    insmod fat
+    search --no-floppy --label VOSESP --set=root
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3
+    initrd /vos/$vos_boot/initrd.full.img
+}
+menuentry 'V\OS Safe Mode' {
+    search --no-floppy --label --set=root VOSESP
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd nomodeset acpi=off noapic nosmp ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons
+    initrd /vos/$vos_boot/initrd.full.img
+}
+menuentry 'V\OS Debug' {
+    search --no-floppy --label --set=root VOSESP
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel systemd.show_status=true vitruvian.sshdebug
+    initrd /vos/$vos_boot/initrd.full.img
+}
+menuentry 'V\OS Recovery' {
+    search --no-floppy --label --set=root VOSESP
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel vitruvian.recovery systemd.unit=rescue.target
+    initrd /vos/$vos_boot/initrd.full.img
+}
+XEOF3
+	mv -f "$1.part" "$1"
+}

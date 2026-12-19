@@ -135,71 +135,7 @@ $CH grub-install --target=x86_64-efi --efi-directory=/efi --boot-directory=/efi/
 	|| log "warning: could not add the named boot loader (EFI/vos); the removable one is still there"
 mkdir -p "$T/efi/boot/grub" "$T/efi/vos/a" "$T/efi/vos/b"
 { printf '# GRUB Environment Block\n'; head -c 999 /dev/zero | tr '\0' '#'; } > "$T/efi/boot/grub/grubenv"
-cat > "$T/efi/boot/grub/grub.cfg" <<'XEOF2'
-# V\OS A/B boot. grubenv (this directory) holds:
-#   vos_slot   the slot that is known to boot (a or b)
-#   vos_next   set by upgrade-system: try this slot once. GRUB clears it before booting, so
-#              if the new system never calls vos-boot-good the next boot is vos_slot again.
-#   vos_extra  extra kernel arguments (empty normally)
-# Kernels and initrds live on the ESP (/vos/a, /vos/b): GRUB never has to read xfs.
-insmod all_video
-set timeout=3
-set default=0
-load_env
-if [ -z "$vos_slot" ]; then set vos_slot=a; fi
-set vos_boot=$vos_slot
-if [ -n "$vos_next" ]; then
-    set vos_boot=$vos_next
-    set vos_next=
-    save_env vos_next
-fi
-if [ "$vos_boot" = a ]; then set vos_other=b; else set vos_other=a; fi
-set vos_cmd="ro vos.stateless console=tty0 console=ttyS0,115200 $vos_extra"
-
-menuentry 'V\OS' {
-    search --no-floppy --label --set=root VOSESP
-    set vos_bundle_args=
-    if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3 systemd.show_status=false
-    initrd /vos/$vos_boot/initrd.img
-}
-menuentry 'V\OS previous version' {
-    search --no-floppy --label --set=root VOSESP
-    set vos_bundle_args=
-    if [ -f /vos/$vos_other/args ]; then source /vos/$vos_other/args; fi
-    linux /vos/$vos_other/vmlinuz root=LABEL=vos-$vos_other $vos_cmd $vos_bundle_args quiet splash loglevel=3
-    initrd /vos/$vos_other/initrd.img
-}
-menuentry 'V\OS reset settings (/etc back to the defaults)' {
-    search --no-floppy --label --set=root VOSESP
-    set vos_bundle_args=
-    if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args vos.reset-etc quiet splash loglevel=3
-    initrd /vos/$vos_boot/initrd.img
-}
-menuentry 'V\OS (full initramfs: try this if the first entry does not find the disk)' {
-    insmod part_gpt
-    insmod fat
-    search --no-floppy --label VOSESP --set=root
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3
-    initrd /vos/$vos_boot/initrd.full.img
-}
-menuentry 'V\OS Safe Mode' {
-    search --no-floppy --label --set=root VOSESP
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd nomodeset acpi=off noapic nosmp ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons
-    initrd /vos/$vos_boot/initrd.full.img
-}
-menuentry 'V\OS Debug' {
-    search --no-floppy --label --set=root VOSESP
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel systemd.show_status=true vitruvian.sshdebug
-    initrd /vos/$vos_boot/initrd.full.img
-}
-menuentry 'V\OS Recovery' {
-    search --no-floppy --label --set=root VOSESP
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel vitruvian.recovery systemd.unit=rescue.target
-    initrd /vos/$vos_boot/initrd.full.img
-}
-XEOF2
+vos_write_grub_cfg "$T/efi/boot/grub/grub.cfg"
 umount "$T/efi"
 sync
 log "done: $DISK carries ESP, slot A (installed), slot B (empty), data"

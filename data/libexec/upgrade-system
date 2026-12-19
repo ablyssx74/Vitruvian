@@ -134,11 +134,25 @@ mount "$OTHERDEV" "$T"
 vos_slot_unpack "$WORK/$image" "$T"
 vos_slot_prepare "$ESPDEV" "$other"
 [ -f /usr/bin/vos-bundle ] && sh /usr/bin/vos-bundle reconcile "$T" || true
+# The boot menu is part of the image: take it from the NEW image (its boot defaults come with it),
+# and from this system's own copy of the code when the new image predates the function.
+rm -f "$WORK/grub.cfg.new"
+( . "$T/usr/libexec/vos-slot-lib.sh" 2>/dev/null; type vos_write_grub_cfg >/dev/null 2>&1 \
+	&& vos_write_grub_cfg "$WORK/grub.cfg.new" ) >/dev/null 2>&1 || true
+[ -s "$WORK/grub.cfg.new" ] || { type vos_write_grub_cfg >/dev/null 2>&1 \
+	&& vos_write_grub_cfg "$WORK/grub.cfg.new" || true; } 2>/dev/null
 vos_slot_umount_chroot
 umount "$T"
 rm -f "$WORK/$image"
 
 esp_mount
+if [ -s "$WORK/grub.cfg.new" ] && grep -q '^menuentry' "$WORK/grub.cfg.new"; then
+	_g="$W/esp/boot/grub"
+	cp -f "$_g/grub.cfg" "$_g/grub.cfg.prev" 2>/dev/null || true
+	cp "$WORK/grub.cfg.new" "$_g/grub.cfg.tmp" && mv -f "$_g/grub.cfg.tmp" "$_g/grub.cfg" \
+		&& log "Boot menu refreshed from the new image."
+fi
+rm -f "$WORK/grub.cfg.new"
 grub-editenv "$ENV" set vos_next="$other"
 sync
 log "Done. Reboot to start version $new_version. If it does not come up, the next boot returns to"
