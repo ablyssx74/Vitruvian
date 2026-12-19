@@ -179,6 +179,14 @@ autoremove_deps() {
 			_dep=$(sed -n 's/^depends=//p' "${_d}info")
 			keep="$keep$(dep_names "$_dep" | tr '\n' ' ') "
 		done
+		# a dependency can be met through Provides (gir1.2-gtk-3.0 needs gir1.2-xlib-2.0, which gir1.2-freedesktop provides):
+		# the provider is wanted too, or the clean-up removes a library something still uses
+		for _d in "$REG"/*/; do
+			[ -f "${_d}info" ] && [ -s "${_d}control" ] || continue
+			for _pv in $(sed -n 's/^Provides: *//p' "${_d}control" | tr ',|' '\n\n' | sed 's/([^)]*)//g; s/:[a-z0-9]*//; s/[[:space:]]//g' | grep -v '^$' || true); do
+				case "$keep" in *" $_pv "*) keep="$keep$(sed -n 's/^name=//p' "${_d}info") "; break ;; esac
+			done
+		done
 		gone=
 		for _d in "$REG"/*/; do
 			[ -f "${_d}info" ] && grep -q '^auto=1' "${_d}info" || continue
@@ -228,7 +236,7 @@ if [ $byname = 1 ]; then usedeps=1
 else case "$src" in *.deb) [ $nodeps = 0 ] && usedeps=1 ;; esac; fi
 if [ $usedeps = 1 ]; then
 	if [ -n "$src" ]; then log "Checking what $(basename "$src") needs ..."; else log "Looking up $1 ..."; fi
-	debs=$(fetch_deps "${src:-$1}")
+	debs=$(fetch_deps "${src:-$1}") || { VB_DIED=1; exit 1; }
 	deplist=
 	for _dd in $debs; do
 		if [ $byname = 1 ] && [ "$(dpkg-deb -f "$_dd" Package)" = "$1" ]; then src=$_dd; else deplist="$deplist $_dd"; fi
