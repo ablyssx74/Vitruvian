@@ -234,6 +234,19 @@ if [ $usedeps = 1 ]; then
 		if [ $byname = 1 ] && [ "$(dpkg-deb -f "$_dd" Package)" = "$1" ]; then src=$_dd; else deplist="$deplist $_dd"; fi
 	done
 	[ -n "$src" ] || die "no package called $1 was found (nothing was changed)"
+	# apt can ask for a library that is already a bundle (it wants to "upgrade" it to the same version): skip it
+	# instead of failing on "already installed". A different version is a real conflict: say so, change nothing.
+	_need=
+	for _dd in $deplist; do
+		_dn=$(dpkg-deb -f "$_dd" Package); _dv=$(dpkg-deb -f "$_dd" Version)
+		if [ -f "$REG/$_dn/info" ]; then
+			_rv=$(sed -n 's/^version=//p' "$REG/$_dn/info")
+			[ "$_rv" = "$_dv" ] || die "$_dn $_rv is installed but $_dv is needed (vos-bundle remove $_dn first; nothing was changed)"
+			continue
+		fi
+		_need="$_need $_dd"
+	done
+	deplist=$_need
 	if [ -n "$deplist" ] && [ $nodeps = 0 ]; then
 		log "Adding the libraries it needs:"
 		exec 9>&-
