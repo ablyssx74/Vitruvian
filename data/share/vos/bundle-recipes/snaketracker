@@ -1,0 +1,3 @@
+# What the postinst of snaketracker does: it replaces Tracker and the Deskbar, and their attributes (signature, file
+# types) come back from the resources of the files. Without them a new account gets bare MIME entries for Tracker.
+resattr /system/Tracker /system/Deskbar /system/servers/snaketracker_server /usr/lib/snaketracker/SnakeTrackerUpdateHelper

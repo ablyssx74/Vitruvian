@@ -1,0 +1,2 @@
+# postinst of hdesktop-vitruvian
+resattr /system/apps/hdesktop /system/data/hdesktop/hDesktopTrayHelper /system/data/hdesktop/hDesktopUpdateHelper

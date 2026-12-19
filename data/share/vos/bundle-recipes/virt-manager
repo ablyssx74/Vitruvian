@@ -1,0 +1,3 @@
+# virt-manager needs its settings schema; the image's compiled schema file is read-only, so it is
+# compiled into /usr/local/share/glib-2.0/schemas, which GLib reads too
+gschema /usr/share/glib-2.0/schemas/org.virt-manager.virt-manager.gschema.xml

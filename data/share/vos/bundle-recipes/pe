@@ -1,0 +1,3 @@
+# postinst of pe (its move of an older Pe folder out of the way is not needed on a fresh system)
+resattr /system/apps/Pe
+mimeset /system/apps/Pe

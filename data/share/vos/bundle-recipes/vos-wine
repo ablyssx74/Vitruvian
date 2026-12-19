@@ -1,0 +1,4 @@
+# What the postinst of vos-wine does: the resources of these files become their attributes (the signature the system
+# finds an application by), and the types folder fills the system MIME database (double-clicking a Windows file).
+resattr /system/lib/vos-wine/haiway-server /system/lib/vos-wine/vos-wine-tray /system/lib/vos-wine/winetrayitem /system/apps/WineLauncher
+mimetypes /system/lib/vos-wine/types /system/data/mime_db/application

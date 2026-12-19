@@ -114,6 +114,8 @@ install(PROGRAMS data/libexec/vos-admin-helper
   DESTINATION /usr/libexec/)
 install(PROGRAMS data/libexec/vos-user-helper
   DESTINATION /usr/libexec/)
+install(DIRECTORY data/share/vos/bundle-recipes
+  DESTINATION /usr/share/vos/ COMPONENT data)
 install(FILES data/share/vos/user-default-groups
   DESTINATION /usr/share/vos/ COMPONENT data)
 install(FILES data/share/xdg-desktop-portal/portals.conf

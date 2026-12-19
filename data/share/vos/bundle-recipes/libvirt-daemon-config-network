@@ -1,0 +1,2 @@
+# the "default" NAT network virt-manager offers
+copy /usr/share/libvirt/networks/default.xml /etc/libvirt/qemu/networks/default.xml 0600

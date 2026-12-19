@@ -1,0 +1,3 @@
+# postinst of haikusupermusicthingy
+resattr /system/apps/HaikuSuperMusicThingy
+mimeset /system/apps/HaikuSuperMusicThingy

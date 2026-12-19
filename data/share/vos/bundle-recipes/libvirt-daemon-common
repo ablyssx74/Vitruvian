@@ -1,0 +1,5 @@
+# What the Debian maintainer script of libvirt-daemon-common does, as data (see vos-bundle).
+group libvirt
+dir 0711 root:root /var/lib/libvirt/images
+dir 0711 root:root /var/lib/libvirt/boot
+dir 0711 root:root /var/cache/libvirt

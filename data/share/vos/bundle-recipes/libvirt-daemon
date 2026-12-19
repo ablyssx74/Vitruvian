@@ -1,0 +1,3 @@
+# The system-wide libvirt daemon (qemu:///system), started on demand through its sockets.
+enable libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket
+start libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket
