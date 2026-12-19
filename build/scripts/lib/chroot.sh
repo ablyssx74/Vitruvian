@@ -164,7 +164,9 @@ mount --bind "$r/proc/sys" "$r/proc/sys" || exit 1
 mount -o remount,bind,ro "$r/proc/sys" || exit 1
 if mountpoint -q "$r/sys"; then umount -R "$r/sys" || exit 1; fi
 mount -t sysfs -o ro sysfs "$r/sys" || exit 1
-exec chroot "$r" "$@"'
+# Use the Debian sbin dirs: a host PATH without them (Arch, where sbin is a
+# symlink missing from the sudo secure_path) hides locale-gen, update-initramfs.
+exec chroot "$r" /usr/bin/env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"'
 
 chroot_isolated() {
     _ci_root="$1"
@@ -199,7 +201,7 @@ chroot_restore_dev_packages() {
             for (i = 1; i <= n; i++) { sub(/^ +/, "", a[i]); sub(/ .*/, "", a[i]); \
             if (a[i] != "") print a[i] } }')"
     _crd_missing=""
-    for _p in $(get_dev_packages "$_crd_arch"); do
+    for _p in $(vos_filter_dev_pkgs "$_crd_arch"); do
         printf '%s\n' "$_crd_have" | grep -qx "$_p" || _crd_missing="$_crd_missing $_p"
     done
     [ -n "$_crd_missing" ] || return 0
@@ -256,13 +258,13 @@ chroot_create() {
 
     if is_cross_build "$_arch"; then
         log_step "Bootstrapping Debian $VOS_BASE_SUITE ($_deb_arch) [foreign]..."
-        sudo debootstrap --arch="$_deb_arch" --variant=minbase --include=ca-certificates --foreign \
+        vos_debootstrap --arch="$_deb_arch" --variant=minbase --include=ca-certificates --foreign \
             --cache-dir="$_debootstrap_cache" \
             "$VOS_BASE_SUITE" "$_chroot_dir" "$DEBIAN_MIRROR"
         qemu_inject "$_chroot_dir" "$_arch"
     else
         log_step "Bootstrapping Debian $VOS_BASE_SUITE ($_deb_arch)..."
-        sudo debootstrap --arch="$_deb_arch" --variant=minbase --include=ca-certificates \
+        vos_debootstrap --arch="$_deb_arch" --variant=minbase --include=ca-certificates \
             --cache-dir="$_debootstrap_cache" \
             "$VOS_BASE_SUITE" "$_chroot_dir" "$DEBIAN_MIRROR"
     fi
@@ -324,8 +326,8 @@ EOF
         sudo mkdir -p "$_chroot_dir/$_d"
     done
 
-    _base_pkgs="$(get_base_packages "$_arch")"
-    _dev_pkgs="$(get_dev_packages "$_arch")"
+    _base_pkgs="$(vos_filter_kernel_pkgs "$_arch" "$(get_base_packages "$_arch")")"
+    _dev_pkgs="$(vos_filter_kernel_pkgs "$_arch" "$(get_dev_packages "$_arch")")"
 
     log_step "Installing packages..."
     # Skip dpkg fsyncs on a throwaway chroot; opt-in.
@@ -360,6 +362,8 @@ apt install -y --no-install-recommends $_base_pkgs $_dev_pkgs \$DEBUG_PACKAGES &
 printf '$_vos_locale_gen' > /etc/locale.gen && locale-gen && \
 exit"
     fi
+
+    vos_install_kernel_debs "$_arch" "$_chroot_dir"
 
     ls "$_chroot_dir/lib/modules" | head -n1 > "$_basedir/imagekernelversion.conf"
 

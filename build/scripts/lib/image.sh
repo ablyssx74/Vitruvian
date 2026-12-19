@@ -196,10 +196,10 @@ create_raw() {
 
     log_step "Configuring system, installing Vitruvian, and setting up bootloader..."
 
-    _raw_pkgs="$(get_raw_image_packages "$_arch")"
+    _raw_pkgs="$(vos_filter_kernel_pkgs "$_arch" "$(get_raw_image_packages "$_arch")")"
     _nvidia_pkgs="$(get_nvidia_image_packages "$_arch")"
     [ -z "$_nvidia_pkgs" ] || _raw_pkgs="$_raw_pkgs $_nvidia_pkgs"
-    _raw_dev_pkgs="$(get_dev_packages "$_arch")"
+    _raw_dev_pkgs="$(vos_filter_dev_pkgs "$_arch")"
     _raw_kver="$(ls -1 "$_root_dir/lib/modules" | sort -V | tail -1)"
     sudo chroot "$_root_dir" /usr/bin/env $CHROOT_PROXY DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 /bin/bash -c "set -e
 apt-get install -y --download-only --no-install-recommends $_raw_pkgs \
@@ -510,7 +510,7 @@ create_iso() {
     [ -z "$_nvidia_pkgs" ] || _iso_pkgs="$_iso_pkgs $_nvidia_pkgs"
     _iso_debs="$(cd "$_basedir" && ls *.deb | sed 's|^|/tmp/|' | tr '\n' ' ')"
     vos_localdeb_source "$_chroot_dir" /tmp
-    _iso_dev_pkgs="$(get_dev_packages "$_arch")"
+    _iso_dev_pkgs="$(vos_filter_dev_pkgs "$_arch")"
     log_step "Installing debs into chroot..."
     sudo chroot "$_chroot_dir" /usr/bin/env $CHROOT_PROXY DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 /bin/bash -c "set -e
 apt-get install -y --download-only --no-install-recommends --allow-downgrades dkms build-essential linux-headers-$_imagekernelversion $_iso_pkgs $_iso_debs" \
@@ -555,6 +555,14 @@ depmod -v $_imagekernelversion" || die "iso chroot bash-c failed (dpkg/kernel st
         sudo mkdir -p "$_chroot_dir/$_d"
     done
 
+    # VOS_TUNING=<name>: overlay build/tuning/<name>/ onto the image (opt-in).
+    if [ -n "${VOS_TUNING:-}" ]; then
+        _tuning_dir="$_basedir/../build/tuning/$VOS_TUNING"
+        [ -d "$_tuning_dir" ] || die "VOS_TUNING=$VOS_TUNING: no $_tuning_dir"
+        log_step "Applying tuning layer: $VOS_TUNING"
+        sudo cp -r --no-preserve=ownership "$_tuning_dir/." "$_chroot_dir/"
+    fi
+
     log_step "Compressing chroot..."
     # zstd: faster reads for a live ISO than xz's ~19% smaller media (kernel supports both).
     case "${VOS_SQUASHFS_COMP:-zstd}" in
@@ -591,7 +599,7 @@ set default="0"
 set timeout=3
 set hidden_timeout=0
 menuentry "Vitruvian Live" {
-    linux /vmlinuz boot=live overlay.xino_auto=Y noeject quiet splash loglevel=3 systemd.show_status=false rd.udev.log_priority=3 console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 oops=panic panic_on_warn=1 panic=0
+    linux /vmlinuz boot=live overlay.xino_auto=Y noeject quiet splash loglevel=3 systemd.show_status=false rd.udev.log_priority=3 console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 oops=panic panic=0
     initrd /initrd
 }
 menuentry "Vitruvian Live (Safe Mode)" {
@@ -620,6 +628,10 @@ if [ "$grub_platform" = "efi" ]; then
     }
 fi
 EOF
+
+    if [ "${VOS_TUNING:-}" = clear ]; then
+        sed -i '/quiet splash/s/$/ cryptomgr.notests page_alloc.shuffle=1 rcupdate.rcu_expedited=1/' "$_basedir/image_tree/scratch/grub.cfg"
+    fi
 
     touch "$_basedir/image_tree/image/VITRUVIAN_CUSTOM"
 
@@ -828,6 +840,10 @@ getent group nexus >/dev/null && \\
 # getty@tty2 stays enabled in postinst for recovery.
 systemctl mask getty@tty1.service 2>/dev/null || true
 
+# NetworkManager owns the network; systemd-networkd has no configuration here and its wait-online
+# service never finishes, which kept network-online.target (and everything after it) from ever being
+# reached. strongswan-starter: nm-l2tp starts its own IPsec per connection. Masked, not just disabled,
+# so a package postinst cannot switch them back on.
 # Mask units that are noisy on QEMU / Vitruvian and provide no value:
 # Masked: systemd-ssh-generator (AF_VSOCK noise), serial-getty@ttyS0 (absent on some hypervisors),
 # and kernel pseudo-FS mount units this kernel does not expose.
@@ -841,9 +857,26 @@ for _u in \\
     sys-kernel-config.mount \\
     sys-kernel-debug.mount \\
     sys-kernel-tracing.mount \\
+    systemd-networkd.service systemd-networkd.socket systemd-networkd-wait-online.service \\
+    strongswan-starter.service \\
     ctrl-alt-del.target; do
     systemctl mask \"\$_u\" 2>/dev/null || true
 done
+
+# systemd-binfmt registers extra binary formats (here only Python .pyc; qemu-user and wine would use it
+# too). It is Before=sysinit.target and takes ~0.9 s, which held sysinit.target and app_server back.
+# Nothing needs those formats before the system is up: run it from multi-user.target instead. systemd
+# ignores an empty Before= in a drop-in, so this is a copy of the vendor unit with that one line changed.
+if [ -f /usr/lib/systemd/system/systemd-binfmt.service ]; then
+    sed -e 's/^Before=sysinit.target shutdown.target\$/Before=shutdown.target/' \\
+        -e 's/^WantedBy=sysinit.target\$/WantedBy=multi-user.target/' \\
+        /usr/lib/systemd/system/systemd-binfmt.service > /etc/systemd/system/systemd-binfmt.service
+    grep -q '^Before=shutdown.target\$' /etc/systemd/system/systemd-binfmt.service && {
+        rm -f /usr/lib/systemd/system/sysinit.target.wants/systemd-binfmt.service
+        mkdir -p /etc/systemd/system/multi-user.target.wants
+        ln -sf /etc/systemd/system/systemd-binfmt.service /etc/systemd/system/multi-user.target.wants/systemd-binfmt.service
+    } || rm -f /etc/systemd/system/systemd-binfmt.service
+fi
 
 # Only the live ISO boots ro via cmdline; installed-like images need systemd-remount-fs to bring root rw.
 if [ \"$_live\" = 1 ]; then
@@ -1026,7 +1059,7 @@ create_raspberry() {
     # Same debootstrap cache the base chroot uses.
     _dbcache="$_basedir/deb/archives"
     mkdir -p "$_dbcache"
-    sudo debootstrap --arch="$_deb_arch" --foreign --cache-dir="$_dbcache" \
+    vos_debootstrap --arch="$_deb_arch" --foreign --cache-dir="$_dbcache" \
         --include=ca-certificates \
         "$VOS_BASE_SUITE" "$_mnt" http://deb.debian.org/debian
 
@@ -1349,7 +1382,7 @@ create_uboot_board() {
     # Reuse the tree's debootstrap cache; see create_raspberry for why.
     _dbcache="$_basedir/deb/archives"
     mkdir -p "$_dbcache"
-    sudo debootstrap --arch="$_deb_arch" --foreign --cache-dir="$_dbcache" \
+    vos_debootstrap --arch="$_deb_arch" --foreign --cache-dir="$_dbcache" \
         --include=ca-certificates \
         "$VOS_BASE_SUITE" "$_mnt" http://deb.debian.org/debian
 

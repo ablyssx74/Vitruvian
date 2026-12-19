@@ -49,6 +49,9 @@ if(VITRUVIAN_CHROOT_BUILD)
         set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY BOTH)
         set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE BOTH)
         set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
+        # A host without Debian's multiarch layout (Arch) would otherwise not
+        # search this and find_library() would pick the host's libraries.
+        list(PREPEND CMAKE_LIBRARY_PATH "${VITRUVIAN_CHROOT_PATH}/usr/lib/${VITRUVIAN_MULTIARCH_TRIPLE}")
     endif()
 
     set(HEADERS_PATH_BASE "${VITRUVIAN_CHROOT_PATH}/usr/include"

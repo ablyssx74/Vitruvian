@@ -63,6 +63,52 @@ get_nvidia_image_packages() {
     esac
 }
 
+# VOS_KERNEL_DEBS=<dir>: install the kernel from .debs built by
+# the given folder instead of Debian's (amd64 only; VOS_KERNEL_FLAVOUR says whose
+# place it takes, "amd64" by default). Strips Debian's kernel packages from a
+# package list; the custom ones are installed by vos_install_kernel_debs.
+vos_use_custom_kernel() {
+    [ -n "${VOS_KERNEL_DEBS:-}" ] && [ "$1" = "amd64" ]
+}
+
+# Same for the -dev lists, which get marked auto and purged after an image
+# step: the flavour's headers meta must stay out of them, and nothing is added.
+vos_filter_dev_pkgs() {
+    if vos_use_custom_kernel "$1"; then
+        _fl="$(get_kernel_flavour)"
+        get_dev_packages "$1" | sed -E "s/(^| )linux-headers-$_fl( |\$)/\1\2/g"
+    else
+        get_dev_packages "$1"
+    fi
+}
+
+vos_filter_kernel_pkgs() {
+    _arch="$1"; shift
+    if vos_use_custom_kernel "$_arch"; then
+        # initramfs-tools normally arrives as a dependency of linux-image-*.
+        _fl="$(get_kernel_flavour)"
+        printf '%s' "$*" | sed -E -e "s/(^| )linux-(image|headers)-$_fl( |\$)/\1\3/g" \
+            -e 's/$/ initramfs-tools/'
+    else
+        printf '%s' "$*"
+    fi
+}
+
+# Install the custom kernel .debs into a chroot/rootfs mounted at $2.
+vos_install_kernel_debs() {
+    _arch="$1"; _root="$2"
+    vos_use_custom_kernel "$_arch" || return 0
+    ls "$VOS_KERNEL_DEBS"/linux-image-*.deb "$VOS_KERNEL_DEBS"/linux-headers-*.deb >/dev/null 2>&1 \
+        || die "VOS_KERNEL_DEBS=$VOS_KERNEL_DEBS has no linux-image/linux-headers .debs (run build-cachyos-rt.sh)"
+    log_step "Installing custom kernel from $VOS_KERNEL_DEBS..."
+    sudo mkdir -p "$_root/kerneldebs"
+    sudo cp "$VOS_KERNEL_DEBS"/linux-image-*.deb "$VOS_KERNEL_DEBS"/linux-headers-*.deb \
+        "$VOS_KERNEL_DEBS"/linux-libc-dev_*.deb "$_root/kerneldebs/" 2>/dev/null || true
+    chroot_isolated "$_root" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -c "\
+dpkg -i /kerneldebs/*.deb && rm -rf /kerneldebs" \
+        || die "custom kernel install failed"
+}
+
 get_base_packages() {
     _arch="$1"
     case "$_arch" in
@@ -230,7 +276,7 @@ get_iso_image_packages() {
     _arch="$1"
     case "$_arch" in
         amd64|arm64|arm32|riscv64)
-            printf '%s' "live-boot"
+            printf '%s' "live-boot xvitruvian-launcher"
             ;;
         *)
             die "No iso image package list for architecture: $_arch"
