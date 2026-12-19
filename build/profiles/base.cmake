@@ -217,6 +217,13 @@ foreach(_app ${DESKBAR_APPLETS})
     )
 endforeach()
 
+# Command-line programs that the roster must find by signature: the Screenshot
+# window launches screenshot (application/x-vnd.vos-screenshot-cli) that way.
+list(APPEND _ARRANGE_CMDS
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${_FINAL}/system/bin"
+    COMMAND cp -a "${_FLAT}/screenshot_cli" "${_FINAL}/system/bin/screenshot"
+)
+
 foreach(_app ${CORE_APPLICATIONS})
     list(APPEND _ARRANGE_CMDS
         COMMAND cp -a "${_FLAT}/${_app}" "${_FINAL}/system/${_app}"
