@@ -42,6 +42,9 @@ install(PROGRAMS data/libexec/vos-attrs-sync
 install(DIRECTORY DESTINATION /usr/share/vos/attrs)
 install(FILES data/glib-2.0/schemas/90_vos.gschema.override
   DESTINATION /usr/share/glib-2.0/schemas/ COMPONENT data)
+# dark window colours for GTK apps (virt-manager, ...)
+install(FILES data/etc/gtk-3.0/settings.ini DESTINATION /etc/gtk-3.0/ COMPONENT data)
+install(FILES data/etc/gtk-4.0/settings.ini DESTINATION /etc/gtk-4.0/ COMPONENT data)
 install(FILES data/etc/firefox-esr/vos.js
   DESTINATION /etc/firefox-esr/ COMPONENT data)
 install(PROGRAMS data/libexec/vos-desktop-sync
