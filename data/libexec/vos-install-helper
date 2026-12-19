@@ -896,6 +896,12 @@ _write_shim_grubcfg() {
         _resume_cmdline="$(cat "$_troot/etc/vos/resume-cmdline")"
     fi
 
+    # Tuning layers (VOS_TUNING at image build) leave extra kernel parameters here for the normal entry.
+    _extra_cmdline=""
+    if [ -f "$_troot/etc/vos/extra-cmdline" ]; then
+        _extra_cmdline="$(cat "$_troot/etc/vos/extra-cmdline")"
+    fi
+
     # The root fs driver must be embedded or GRUB cannot read its own
     # kernel; btrfs boots land in the @ subvolume via rootflags.
     _rootfstype="ext4"
@@ -939,7 +945,7 @@ insmod gfxterm
 search --no-floppy --fs-uuid --set=root $_su
 set timeout=3
 menuentry "Vitruvian" {
-    linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags quiet splash fsck.mode=auto fsck.repair=preen $_resume_cmdline
+    linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags quiet splash fsck.mode=auto fsck.repair=preen $_extra_cmdline $_resume_cmdline
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }
 menuentry "Vitruvian (Safe Mode)" {

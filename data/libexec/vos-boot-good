@@ -1,0 +1,27 @@
+#!/bin/sh
+# V\OS: after a healthy start, make the running slot the default one.
+# upgrade-system sets vos_next so GRUB tries a new slot once; this is the "it worked" half.
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
+# own mount namespace: V's mount server grabs a freshly mounted partition, so the umount at the end would fail "busy"
+[ -z "$VOS_BG_NS" ] && command -v unshare >/dev/null 2>&1 && VOS_BG_NS=1 exec unshare -m --propagation private "$0" "$@"
+cur=$(sed -n 's/.*root=LABEL=vos-\([ab]\).*/\1/p' /proc/cmdline | head -1)
+[ -n "$cur" ] || exit 0
+
+# the desktop must be up and stay up
+i=0
+while ! pgrep -x app_server >/dev/null && [ $i -lt 180 ]; do sleep 2; i=$((i + 2)); done
+pgrep -x app_server >/dev/null || { echo "vos-boot-good: no desktop, not marking this boot good"; exit 0; }
+sleep 20
+pgrep -x app_server >/dev/null || { echo "vos-boot-good: desktop died, not marking this boot good"; exit 0; }
+
+M=/run/vos-boot-good
+mkdir -p "$M"
+mount LABEL=VOSESP "$M" 2>/dev/null || { echo "vos-boot-good: cannot mount the boot partition"; exit 0; }
+ENV="$M/boot/grub/grubenv"
+good=$(grub-editenv "$ENV" list 2>/dev/null | sed -n 's/^vos_slot=//p')
+if [ "$good" != "$cur" ]; then
+	grub-editenv "$ENV" set vos_slot="$cur" vos_next=
+	echo "vos-boot-good: slot $cur is now the default"
+fi
+umount "$M" || umount -l "$M" || true
+exit 0

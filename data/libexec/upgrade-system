@@ -1,0 +1,145 @@
+#!/bin/sh
+# V\OS: upgrade the system by writing a new image into the idle slot.
+#
+#   upgrade-system [--check | --status | --rollback | --yes | --help]
+#
+# Reads /etc/vos/upgrade.conf (MANIFEST_URL, PUBKEY). The manifest is signed; the image it names
+# is downloaded to the data partition, checked, and written into the slot that is not running.
+# GRUB then tries the new slot once; vos-boot-good makes it the default after a good boot.
+set -eu
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
+# V's mount_server watches mounts and holds the ones it finds open; mount everything in a private
+# mount namespace so the slot mounts below can always be unmounted again.
+if [ -z "${VOS_PRIVATE_NS:-}" ] && command -v unshare >/dev/null 2>&1; then
+	VOS_PRIVATE_NS=1 exec unshare -m --propagation private "$0" "$@"
+fi
+
+MANIFEST_URL=""
+PUBKEY=/usr/share/vos/upgrade/release.pub
+[ -f /etc/vos/upgrade.conf ] && . /etc/vos/upgrade.conf
+WORK=/data/upgrade
+W=/run/vos-upgrade; T=$W/target
+YES=0; MODE=upgrade
+
+log() { printf '%s\n' "$*"; }
+die() { printf 'upgrade-system: %s\n' "$*" >&2; exit 1; }
+
+for a in "$@"; do
+	case "$a" in
+	--check) MODE=check ;;
+	--status) MODE=status ;;
+	--rollback) MODE=rollback ;;
+	--yes|-y) YES=1 ;;
+	--help|-h) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	*) die "unknown option: $a (try --help)" ;;
+	esac
+done
+[ "$(id -u)" = 0 ] || die "run as root (sudo upgrade-system)"
+
+_lib=$(dirname "$0")/vos-slot-lib.sh; [ -f "$_lib" ] || _lib=/usr/libexec/vos-slot-lib.sh
+. "$_lib"
+
+cur=$(sed -n 's/.*root=LABEL=vos-\([ab]\).*/\1/p' /proc/cmdline | head -1)
+[ -n "$cur" ] || die "this system was not started from a stateless slot (see system-help)"
+if [ "$cur" = a ]; then other=b; else other=a; fi
+ESPDEV=/dev/disk/by-label/VOSESP
+OTHERDEV=/dev/disk/by-label/vos-$other
+[ -b "$ESPDEV" ] || die "the boot partition (VOSESP) was not found"
+[ -b "$OTHERDEV" ] || die "the other slot (vos-$other) was not found"
+
+mkdir -p "$W"
+exec 9>"$W/lock"
+flock -n 9 || die "another upgrade is running"
+
+cleanup() {
+	vos_slot_umount_chroot 2>/dev/null || true
+	umount "$T" 2>/dev/null || true
+	umount "$W/esp" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+esp_mount() {
+	mkdir -p "$W/esp"
+	mountpoint -q "$W/esp" || mount "$ESPDEV" "$W/esp" || die "cannot mount the boot partition"
+	ENV="$W/esp/boot/grub/grubenv"
+	[ -f "$ENV" ] || die "no grubenv on the boot partition"
+}
+envget() { grub-editenv "$ENV" list 2>/dev/null | sed -n "s/^$1=//p"; }
+
+version_of() { # version of the image in a mounted slot (or /)
+	cat "$1/usr/lib/vos/image-version" 2>/dev/null || true
+}
+current_version=$(version_of /)
+
+case "$MODE" in
+status)
+	esp_mount
+	log "running slot:   $cur  (version ${current_version:-unknown})"
+	log "good slot:      $(envget vos_slot)"
+	n=$(envget vos_next); log "next boot tries: ${n:-(nothing)}"
+	mkdir -p "$T"; mount -o ro "$OTHERDEV" "$T" 2>/dev/null && {
+		log "idle slot $other:  version $(version_of "$T" | grep . || echo unknown)"; umount "$T"; }
+	exit 0 ;;
+rollback)
+	esp_mount
+	[ -s "$W/esp/vos/$other/vmlinuz" ] || die "slot $other holds no system to go back to"
+	grub-editenv "$ENV" set vos_slot="$other" vos_next=
+	log "The next boot starts slot $other. Reboot to go back."
+	exit 0 ;;
+esac
+
+[ -n "$MANIFEST_URL" ] || die "no MANIFEST_URL in /etc/vos/upgrade.conf"
+[ -f "$PUBKEY" ] || die "the release key $PUBKEY is missing"
+mkdir -p "$WORK"
+log "Checking $MANIFEST_URL"
+curl -fsSL --retry 3 -o "$WORK/manifest" "$MANIFEST_URL" || die "cannot fetch the manifest"
+curl -fsSL --retry 3 -o "$WORK/manifest.sig" "$MANIFEST_URL.sig" || die "cannot fetch the manifest signature"
+openssl pkeyutl -verify -pubin -inkey "$PUBKEY" -rawin -in "$WORK/manifest" -sigfile "$WORK/manifest.sig" >/dev/null 2>&1 \
+	|| { rm -f "$WORK/manifest" "$WORK/manifest.sig"; die "the manifest signature is not valid; refusing"; }
+
+mget() { sed -n "s/^$1=//p" "$WORK/manifest" | head -1; }
+new_version=$(mget version); image=$(mget image); sha=$(mget image_sha256); size=$(mget image_size)
+[ -n "$new_version" ] && [ -n "$image" ] && [ -n "$sha" ] && [ -n "$size" ] || die "the manifest is incomplete"
+case "$image" in */*|*..*) die "bad image name in the manifest" ;; esac
+
+if [ -n "$current_version" ] && ! dpkg --compare-versions "$new_version" gt "$current_version"; then
+	log "Up to date: running $current_version, newest $new_version."
+	exit 0
+fi
+log "New version available: $new_version (running ${current_version:-unknown}, $((size / 1048576)) MiB)"
+[ "$MODE" = check ] && exit 10
+
+if [ $YES = 0 ]; then
+	printf 'Download it and install it into slot %s? The running system is not touched. [y/N] ' "$other"
+	read -r ans || ans=n
+	case "$ans" in y|Y|yes) ;; *) log "Cancelled."; exit 1 ;; esac
+fi
+
+avail=$(df -B1 --output=avail "$WORK" | tail -1)
+have=0; [ -f "$WORK/$image.part" ] && have=$(stat -c %s "$WORK/$image.part")
+[ $((avail + have)) -gt $((size + size / 10)) ] || die "not enough free space on the data partition for $((size / 1048576)) MiB"
+
+base=${MANIFEST_URL%/*}
+log "Downloading $image"
+curl -fL --retry 5 -C - -o "$WORK/$image.part" "$base/$image" || die "download failed (run again to resume)"
+[ "$(stat -c %s "$WORK/$image.part")" = "$size" ] || { rm -f "$WORK/$image.part"; die "the download has the wrong size"; }
+log "Checking the download"
+[ "$(sha256sum "$WORK/$image.part" | cut -d' ' -f1)" = "$sha" ] || { rm -f "$WORK/$image.part"; die "the checksum does not match; refusing"; }
+mv "$WORK/$image.part" "$WORK/$image"
+
+log "Writing slot $other (the running slot $cur stays as it is)"
+mkdir -p "$T"
+vos_slot_format "$OTHERDEV" "vos-$other"
+mount "$OTHERDEV" "$T"
+vos_slot_unpack "$WORK/$image" "$T"
+vos_slot_prepare "$ESPDEV" "$other"
+[ -f /usr/bin/vos-bundle ] && sh /usr/bin/vos-bundle reconcile "$T" || true
+vos_slot_umount_chroot
+umount "$T"
+rm -f "$WORK/$image"
+
+esp_mount
+grub-editenv "$ENV" set vos_next="$other"
+sync
+log "Done. Reboot to start version $new_version. If it does not come up, the next boot returns to"
+log "the version you run now."

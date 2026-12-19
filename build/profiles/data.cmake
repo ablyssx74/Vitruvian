@@ -16,6 +16,7 @@ set(SYSTEMD_SERVICES
   data/systemd/vos-overclock-ok.service
   data/systemd/vos-attrs-sync.service
   data/systemd/vos-desktop-sync.service
+  data/systemd/vos-boot-good.service
 )
 
 install(FILES data/tmpfiles.d/vos.conf
@@ -60,6 +61,29 @@ install(DIRECTORY data/systemd/systemd-fsck-root.service.d
   DESTINATION /etc/systemd/system/ COMPONENT data)
 install(DIRECTORY data/systemd/systemd-fsck@.service.d
   DESTINATION /etc/systemd/system/ COMPONENT data)
+
+# Stateless A/B image: the initramfs hook that assembles /etc (overlay), /var and /home
+# from the data partition, the disk layout tool, and the mount points the hook needs.
+install(PROGRAMS data/initramfs-tools/hooks/vos-stateless
+  DESTINATION /usr/share/initramfs-tools/hooks/)
+install(PROGRAMS data/initramfs-tools/hooks/vos-modules
+  DESTINATION /usr/share/initramfs-tools/hooks/)
+install(PROGRAMS data/initramfs-tools/scripts/local-bottom/vos-stateless
+  DESTINATION /usr/share/initramfs-tools/scripts/local-bottom/)
+install(PROGRAMS data/libexec/vos-stateless-install
+  DESTINATION /usr/bin/)
+install(PROGRAMS data/bin/system-help
+  DESTINATION /usr/bin/)
+install(PROGRAMS data/libexec/vos-slot-lib.sh data/libexec/vos-boot-good
+  DESTINATION /usr/libexec/)
+install(PROGRAMS data/libexec/upgrade-system
+  DESTINATION /usr/bin/)
+install(PROGRAMS data/libexec/vos-bundle
+  DESTINATION /usr/bin/)
+install(FILES data/etc/vos/upgrade.conf
+  DESTINATION /etc/vos/ COMPONENT data)
+install(DIRECTORY DESTINATION /data)
+install(DIRECTORY DESTINATION /efi)
 
 install(FILES data/etc/installer/excludes.list
   DESTINATION /usr/share/vos/installer/ COMPONENT data)

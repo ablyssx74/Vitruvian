@@ -1,0 +1,12 @@
+[Unit]
+Description=V\OS: mark this boot good (A/B slots)
+ConditionKernelCommandLine=vos.stateless
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vos-boot-good
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

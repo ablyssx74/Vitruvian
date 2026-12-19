@@ -1,0 +1,332 @@
+#!/bin/sh
+# V\OS: add and remove apps ("bundles") on the stateless system.
+#
+#   vos-bundle install [--no-deps] FILE.deb|FILE.vosbundle|NAME
+#                                                add an app (a Debian package or a bundle); the
+#                                                libraries a .deb needs that the system lacks are
+#                                                fetched with apt and added as their own bundles
+#   vos-bundle remove NAME                       remove it again; the space comes back
+#   vos-bundle list                              installed bundles
+#   vos-bundle info NAME                         what a bundle is and which files it owns
+#   vos-bundle verify                            check that every bundle file is present
+#   vos-bundle pack DIR NAME VERSION OUT         make a .vosbundle from a tree (system/ usr/);
+#                                                REQUIRES_KERNEL, KERNEL_ARGS, POST in the environment
+#   vos-bundle reconcile NEWSLOT_DIR             (used by upgrade-system)
+#   vos-bundle reconcile NEWSLOT_DIR             (used by upgrade-system)
+#
+# /system and /usr are read-only, with a writable layer on the data partition. Installing writes
+# into that layer through a private writable view of the mounts, so the app is there at once
+# and survives upgrades. A bundle may replace files of the image (removing it brings them back) but not files of another bundle. Maintainer
+# scripts of a .deb are not run; dependencies are listed, not installed. Needs sudo.
+set -eu
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
+if [ -z "${VOS_PRIVATE_NS:-}" ] && [ "${1:-}" != pack ] && command -v unshare >/dev/null 2>&1; then
+	VOS_PRIVATE_NS=1 exec unshare -m --propagation private "$0" "$@"
+fi
+
+REG=/data/bundles
+log() { printf '%s\n' "$*"; }
+die() { VB_DIED=1; printf 'vos-bundle: %s\n' "$*" >&2; exit 1; }
+# with set -e a failing command would end the script without a word: say so
+trap 'rc=$?; [ "$rc" = 0 ] || [ -n "${VB_DIED:-}" ] || printf "vos-bundle: stopped unexpectedly (exit status %s)\n" "$rc" >&2' EXIT
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
+
+[ $# -ge 1 ] || usage
+cmd=$1; shift
+[ "$cmd" = pack ] || [ "$(id -u)" = 0 ] || die "run as root (sudo vos-bundle ...)"
+
+need_layers() {
+	mountpoint -q /data || die "this is not a stateless system (see system-help)"
+	grep -q ' /usr overlay ' /proc/mounts && grep -q ' /system overlay ' /proc/mounts \
+		|| die "the bundle layers are not mounted (booted with vos.no-bundles?)"
+}
+writable() { # this private mount namespace only
+	mount -o remount,bind,rw /usr && mount -o remount,bind,rw /system || die "cannot get a writable view of /usr and /system"
+}
+
+case "$cmd" in
+list)
+	[ -d "$REG" ] || { log "No bundles installed."; exit 0; }
+	n=0
+	for d in "$REG"/*/; do
+		[ -f "${d}info" ] || continue
+		n=$((n + 1))
+		name=$(sed -n 's/^name=//p' "${d}info"); ver=$(sed -n 's/^version=//p' "${d}info")
+		printf '%-24s %-18s %s files\n' "$name" "$ver" "$(grep -c . "${d}files")"
+	done
+	[ $n -gt 0 ] || log "No bundles installed."
+	exit 0 ;;
+info)
+	[ $# = 1 ] && [ -f "$REG/$1/info" ] || die "no such bundle: ${1:-}"
+	cat "$REG/$1/info"; echo "files:"; sed 's/^/  /' "$REG/$1/files"; exit 0 ;;
+verify)
+	bad=0
+	for d in "$REG"/*/; do
+		[ -f "${d}info" ] || continue
+		name=$(sed -n 's/^name=//p' "${d}info"); miss=0
+		while IFS= read -r f; do [ -e "$f" ] || [ -L "$f" ] || miss=$((miss + 1)); done < "${d}files"
+		if [ $miss -gt 0 ]; then log "$name: $miss files missing"; bad=1; else log "$name: ok"; fi
+	done
+	exit $bad ;;
+pack)
+	# optional extras go in the environment: REQUIRES_KERNEL, KERNEL_ARGS, POST (depmod ldconfig)
+	[ $# = 4 ] && [ -d "$1" ] || usage
+	dir=$1; name=$2; ver=$3; out=$4
+	st=$(mktemp -d); mkdir -p "$st/.vosbundle"
+	{ printf 'name=%s\nversion=%s\n' "$name" "$ver"
+	  [ -z "${REQUIRES_KERNEL:-}" ] || printf 'requires_kernel=%s\n' "$REQUIRES_KERNEL"
+	  [ -z "${KERNEL_ARGS:-}" ] || printf 'kernel_args=%s\n' "$KERNEL_ARGS"
+	  [ -z "${POST:-}" ] || printf 'post=%s\n' "$POST"; } > "$st/.vosbundle/info"
+	tar -C "$dir" -cf - . | tar -C "$st" -xf -
+	tar -C "$st" -czf "$out" . ; rm -rf "$st"
+	log "wrote $out"; exit 0 ;;
+reconcile)
+	# upgrade-system: bundles whose files the new image now ships itself are dropped at the next
+	# boot, before the layers are mounted (a file of the bundle would hide the new image's own)
+	[ $# = 1 ] && [ -d "$1" ] || usage
+	for d in "$REG"/*/; do
+		[ -f "${d}info" ] || continue
+		name=$(sed -n 's/^name=//p' "${d}info"); hit=0
+		while IFS= read -r f; do
+			[ -f "${d}replaced" ] && grep -qxF "$f" "${d}replaced" && continue
+			if [ -e "$1$f" ] || [ -L "$1$f" ]; then hit=1; break; fi
+		done < "${d}files"
+		if [ $hit = 1 ]; then
+			mkdir -p "$REG/.pending-drop"; rm -rf "$REG/.pending-drop/$name"
+			mv "${d%/}" "$REG/.pending-drop/$name"
+			log "$name is part of the new system image; it is dropped at the next boot."
+		fi
+	done
+	exit 0 ;;
+install|remove) ;;
+*) usage ;;
+esac
+
+_lib=$(dirname "$0")/vos-slot-lib.sh; [ -f "$_lib" ] || _lib=/usr/libexec/vos-slot-lib.sh
+. "$_lib"
+
+# actions a bundle may ask for after it was installed or removed (a fixed list, no scripts)
+run_post() {
+	for a in $1; do
+		case "$a" in
+		depmod) depmod -a "$(uname -r)" || log "warning: depmod failed" ;;
+		ldconfig) ldconfig || log "warning: ldconfig failed" ;;
+		*) log "warning: unknown post action '$a' ignored" ;;
+		esac
+	done
+}
+# kernel arguments of the installed bundles, for the slot that is running (GRUB reads the file)
+refresh_args() {
+	_slot=$(sed -n 's/.*root=LABEL=vos-\([ab]\).*/\1/p' /proc/cmdline | head -1)
+	[ -n "$_slot" ] || return 0
+	_m=$(mktemp -d /run/vos-bundle-esp.XXXXXX)
+	if mount LABEL=VOSESP "$_m" 2>/dev/null; then
+		vos_write_bundle_args "$_m/vos/$_slot/args" "$(uname -r)"
+		umount "$_m"
+	else
+		log "warning: could not update the boot arguments (no boot partition found)"
+	fi
+	rmdir "$_m" 2>/dev/null || true
+}
+
+# ---- dependencies of a .deb: what apt would still have to install, given the image and the installed bundles
+dep_names() { printf '%s' "$1" | tr ',|' '\n\n' | sed 's/([^)]*)//g; s/:[a-z0-9]*//; s/[[:space:]]//g' | grep -v '^$' || true; }
+
+fetch_deps() {   # $1 = absolute path of the .deb; prints the paths of the dependency .debs it downloaded
+	command -v apt-get >/dev/null || { log "apt-get is missing: the dependencies were not fetched"; return 0; }
+	_st=$REG/.status; _base=/usr/share/vos/image-dpkg-status; [ -f "$_base" ] || _base=/var/lib/dpkg/status
+	cp "$_base" "$_st"; printf '\n' >> "$_st"
+	for _d in "$REG"/*/; do
+		[ -f "${_d}info" ] && [ -s "${_d}control" ] || continue
+		{ grep -v -E '^(Depends|Pre-Depends|Recommends|Suggests|Conflicts|Breaks|Replaces|Enhances):' "${_d}control" || true; } >> "$_st"
+		printf 'Status: install ok installed\n\n' >> "$_st"
+	done
+	_ar=$REG/.cache/archives; rm -rf "$REG/.cache"; mkdir -p "$_ar/partial"
+	_apt="-o Debug::NoLocking=1 -o Dir::State::status=$_st -o Dir::Cache::archives=$_ar -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache="
+	apt-get update -qq $_apt >/dev/null 2>&1 || log "warning: could not refresh the package lists (offline?); using the old ones"
+	# shellcheck disable=SC2086
+	apt-get install -y -q --no-install-recommends --download-only $_apt "$1" >"$REG/.apt.log" 2>&1 \
+		|| { grep -E '^E:|Depends:|Conflicts:|Breaks:|unmet|Unable' "$REG/.apt.log" | head -10; die "apt could not work out the dependencies of $(basename "$1") (nothing was changed)"; }
+	ls "$_ar"/*.deb 2>/dev/null || true
+}
+
+# Remove the files of the bundle registered in $1. A file the bundle REPLACED (the image has one too) is deleted from the
+# layer's upper directory, which uncovers the image's file again; deleting it through /usr or /system would leave a
+# whiteout that hides the original. Prints the number of files removed in $n.
+rm_bundle_files() {
+	n=0
+	while IFS= read -r f; do
+		if [ -f "$1/replaced" ] && grep -qxF "$f" "$1/replaced"; then
+			case "$f" in /system/*) _u=/data/system-layer/upper${f#/system} ;; /usr/*) _u=/data/usr-layer/upper${f#/usr} ;; *) continue ;; esac
+			rm -f "$_u" && n=$((n + 1)) || true
+		else
+			rm -f "$f" && n=$((n + 1)) || true
+		fi
+	done < "$1/files"
+	# the directories the bundle created, deepest first, only if now empty
+	[ -f "$1/dirs" ] && sort -r "$1/dirs" | while IFS= read -r x; do rmdir "$x" 2>/dev/null || true; done
+	# the kernel may still remember the names it saw before the layer changed underneath it
+	[ -f "$1/replaced" ] && [ -s "$1/replaced" ] && { sync; echo 2 > /proc/sys/vm/drop_caches 2>/dev/null || true; }
+	return 0
+}
+
+# bundles added only as a dependency and no longer wanted by anything left
+autoremove_deps() {
+	while :; do
+		keep=" "
+		for _d in "$REG"/*/; do
+			[ -f "${_d}info" ] || continue
+			_dep=$(sed -n 's/^depends=//p' "${_d}info")
+			keep="$keep$(dep_names "$_dep" | tr '\n' ' ') "
+		done
+		gone=
+		for _d in "$REG"/*/; do
+			[ -f "${_d}info" ] && grep -q '^auto=1' "${_d}info" || continue
+			_n=$(sed -n 's/^name=//p' "${_d}info")
+			case "$keep" in *" $_n "*) ;; *) gone=$_n; break ;; esac
+		done
+		[ -n "$gone" ] || return 0
+		log "Removing $gone (no longer needed)"
+		_f=$REG/$gone
+		rm_bundle_files "$_f"
+		_post=$(sed -n 's/^post=//p' "$_f/info"); rm -rf "$_f"; run_post "$_post"
+	done
+}
+
+need_layers
+mkdir -p "$REG"
+exec 9>"$REG/.lock"; flock -n 9 || die "another vos-bundle is running"
+
+if [ "$cmd" = remove ]; then
+	[ $# = 1 ] || usage
+	name=$1; d=$REG/$name
+	[ -f "$d/info" ] || die "no such bundle: $name"
+	writable
+	rm_bundle_files "$d"
+	post=$(sed -n 's/^post=//p' "$d/info")
+	rm -rf "$d"
+	run_post "$post"
+	log "Removed $name ($n files)."
+	autoremove_deps
+	refresh_args
+	exit 0
+fi
+
+# ---- install
+nodeps=0; [ "${1:-}" = --no-deps ] && { nodeps=1; shift; }
+[ $# = 1 ] || usage
+byname=0; src=
+if [ -f "$1" ]; then
+	src=$(readlink -f "$1")
+else
+	case "$1" in ""|*[!a-z0-9.+-]*) die "no such file: $1" ;; esac
+	byname=1
+fi
+usedeps=0
+[ -z "${VOS_BUNDLE_DEP:-}" ] || { nodeps=1; }
+if [ $byname = 1 ]; then usedeps=1
+else case "$src" in *.deb) [ $nodeps = 0 ] && usedeps=1 ;; esac; fi
+if [ $usedeps = 1 ]; then
+	if [ -n "$src" ]; then log "Checking what $(basename "$src") needs ..."; else log "Looking up $1 ..."; fi
+	debs=$(fetch_deps "${src:-$1}")
+	deplist=
+	for _dd in $debs; do
+		if [ $byname = 1 ] && [ "$(dpkg-deb -f "$_dd" Package)" = "$1" ]; then src=$_dd; else deplist="$deplist $_dd"; fi
+	done
+	[ -n "$src" ] || die "no package called $1 was found (nothing was changed)"
+	if [ -n "$deplist" ] && [ $nodeps = 0 ]; then
+		log "Adding the libraries it needs:"
+		exec 9>&-
+		for _dd in $deplist; do
+			VOS_BUNDLE_DEP=1 VOS_BUNDLE_AUTO=1 sh "$0" install --no-deps "$_dd" || die "installing $(basename "$_dd") failed"
+		done
+		exec 9>"$REG/.lock"; flock -n 9 || die "another vos-bundle is running"
+	fi
+fi
+st=$REG/.stage.$$
+trap 'rc=$?; rm -rf "$st"; [ "$rc" = 0 ] || [ -n "${VB_DIED:-}" ] || printf "vos-bundle: stopped unexpectedly (exit status %s)\n" "$rc" >&2' EXIT
+trap 'exit 1' INT TERM
+rm -rf "$st"; mkdir -p "$st/raw" "$st/payload"
+case "$src" in
+*.deb)
+	command -v dpkg-deb >/dev/null || die "dpkg-deb is missing"
+	name=$(dpkg-deb -f "$src" Package); version=$(dpkg-deb -f "$src" Version)
+	depends=$(dpkg-deb -f "$src" Depends 2>/dev/null || true)
+	dpkg-deb -x "$src" "$st/raw" ;;
+*.vosbundle|*.tar.gz)
+	tar -C "$st/raw" -xzf "$src" || die "cannot read $src"
+	[ -f "$st/raw/.vosbundle/info" ] || die "$src has no .vosbundle/info"
+	name=$(sed -n 's/^name=//p' "$st/raw/.vosbundle/info"); version=$(sed -n 's/^version=//p' "$st/raw/.vosbundle/info")
+	depends=""
+	req_kernel=$(sed -n 's/^requires_kernel=//p' "$st/raw/.vosbundle/info")
+	kargs=$(sed -n 's/^kernel_args=//p' "$st/raw/.vosbundle/info")
+	post=$(sed -n 's/^post=//p' "$st/raw/.vosbundle/info")
+	rm -rf "$st/raw/.vosbundle" ;;
+*) die "unknown file type: $src (.deb or .vosbundle)" ;;
+esac
+[ -n "$name" ] || die "no package name"
+[ -z "${req_kernel:-}" ] || [ "$req_kernel" = "$(uname -r)" ] \
+	|| die "$name is built for kernel $req_kernel, this system runs $(uname -r)"
+case "$name" in *[!A-Za-z0-9._+-]*|.*) die "bad name: $name" ;; esac
+if [ -d "$REG/$name" ] && [ ! -e "$REG/$name/info" ]; then
+	log "Cleaning up an unfinished install of $name"
+	writable; rm_bundle_files "$REG/$name"; rm -rf "$REG/$name"
+fi
+[ ! -e "$REG/$name/info" ] || die "$name is already installed (vos-bundle remove $name first)"
+
+# only /system and /usr are writable layers; the old top-level bin, lib, sbin live in /usr
+cd "$st/raw"
+for t in system usr; do [ -d "$t" ] && { mkdir -p "$st/payload/$t"; cp -a "$t"/. "$st/payload/$t"/; }; done
+for t in bin sbin lib lib64; do [ -d "$t" ] && { mkdir -p "$st/payload/usr/$t"; cp -a "$t"/. "$st/payload/usr/$t"/; }; done
+skipped=$(ls -A | grep -v -x -e system -e usr -e bin -e sbin -e lib -e lib64 | tr '\n' ' ')
+[ -z "$skipped" ] || log "Not installed (outside /system and /usr): $skipped"
+cd "$st/payload"
+[ -n "$(ls -A)" ] || die "$name has no files for /system or /usr"
+
+# nothing may replace a file the image (or another bundle) already has
+conf=0; : > "$st/replaced"
+cat "$REG"/*/files > "$st/owned" 2>/dev/null || : > "$st/owned"
+find . -mindepth 1 \( -type f -o -type l \) | sed 's|^\./|/|' > "$st/files"
+find . -mindepth 1 -type d | sed 's|^\./|/|' > "$st/alldirs"
+while IFS= read -r f; do
+	if [ -e "$f" ] || [ -L "$f" ]; then
+		if grep -qxF "$f" "$st/owned" || { [ -d "$f" ] && [ ! -L "$f" ]; }; then
+			log "conflict: $f is already provided by something else"; conf=$((conf + 1))
+		else
+			printf '%s\n' "$f" >> "$st/replaced"
+		fi
+	fi
+done < "$st/files"
+while IFS= read -r x; do
+	if [ -e "$x" ] && [ ! -d "$x" ]; then log "conflict: $x is not a directory"; conf=$((conf + 1)); fi
+done < "$st/alldirs"
+[ $conf = 0 ] || die "$name conflicts with what is installed ($conf files); nothing was changed"
+if [ -s "$st/replaced" ]; then
+	log "It replaces $(grep -c . "$st/replaced") file(s) of the system image (removing it brings the originals back):"
+	head -5 "$st/replaced" | sed 's/^/  /'
+fi
+: > "$st/dirs"
+while IFS= read -r x; do [ -e "$x" ] || printf '%s\n' "$x" >> "$st/dirs"; done < "$st/alldirs"
+
+# the record is written first: if the machine dies half way, vos-bundle remove still cleans up
+mkdir -p "$REG/$name"
+cp "$st/files" "$REG/$name/files"; cp "$st/dirs" "$REG/$name/dirs"; cp "$st/replaced" "$REG/$name/replaced"
+case "$src" in *.deb) dpkg-deb -f "$src" > "$REG/$name/control" ;; esac
+{ printf 'name=%s\nversion=%s\n' "$name" "$version"
+  printf 'source=%s\ninstalled=%s\n' "$(basename "$src")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  [ -z "${depends:-}" ] || printf 'depends=%s\n' "$depends"
+  [ -z "${req_kernel:-}" ] || printf 'requires_kernel=%s\n' "$req_kernel"
+  [ -z "${kargs:-}" ] || printf 'kernel_args=%s\n' "$kargs"
+  [ -z "${post:-}" ] || printf 'post=%s\n' "$post"
+  [ -z "${VOS_BUNDLE_AUTO:-}" ] || printf 'auto=1\n'; } > "$REG/$name/info"
+sync
+writable
+sed 's|^/||' "$st/dirs" > "$st/tarlist"; sed 's|^/||' "$st/files" >> "$st/tarlist"
+tar -C "$st/payload" -cf - --no-recursion --xattrs -T "$st/tarlist" | tar -C / -xpf - --xattrs \
+	|| { rm_bundle_files "$REG/$name"; rm -rf "$REG/$name"; die "copying failed; rolled back"; }
+sync
+run_post "${post:-}"
+refresh_args
+[ -n "${VOS_BUNDLE_DEP:-}" ] || rm -rf "$REG/.cache"
+log "Installed $name $version ($(grep -c . "$st/files") files)."
+[ -z "${depends:-}" ] || [ $nodeps = 0 ] || [ -n "${VOS_BUNDLE_DEP:-}" ] || log "It lists dependencies (not installed, --no-deps): $depends"

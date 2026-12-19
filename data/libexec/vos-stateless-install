@@ -1,0 +1,205 @@
+#!/bin/sh
+# V\OS: lay out a disk for the stateless, A/B system and install the image into slot A.
+#
+#   vos-stateless-install --wipe-disk DISK [--source DIR|FILE.squashfs] [--slot-size 16G]
+#                         [--esp-size 512M] [--setup FILE] [--nvram]
+#
+# --setup FILE: account and language settings (key=value lines: username, password, hostname,
+# autologin, language, keymap, sudo_enabled), applied with vos-install-helper --commit-setup.
+# Without it the first boot shows the welcome/greeter screen with no account.
+#
+# Destroys everything on DISK. Layout (GPT):
+#   1 ESP       vfat  VOSESP    boot loader, slot choice (grubenv)
+#   2 vos-a     xfs   slot A    the image, mounted read-only at boot
+#   3 vos-b     xfs   slot B    empty, the target of the next upgrade
+#   4 vos-data  xfs             /home /var /root /srv /usr/local and the /etc layer
+# The initramfs (vos-stateless hook) puts the writable parts together at boot.
+set -eu
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
+# V's mount_server watches mounts and holds the ones it finds open; mount everything in a private
+# mount namespace so the slot mounts below can always be unmounted again.
+if [ -z "${VOS_PRIVATE_NS:-}" ] && command -v unshare >/dev/null 2>&1; then
+	VOS_PRIVATE_NS=1 exec unshare -m --propagation private "$0" "$@"
+fi
+
+log() { printf '[vos-stateless-install] %s\n' "$*" >&2; }
+die() { log "error: $*"; exit 1; }
+_lib=$(dirname "$0")/vos-slot-lib.sh; [ -f "$_lib" ] || _lib=/usr/libexec/vos-slot-lib.sh
+. "$_lib"
+
+DISK=""; SRC=""; SLOT=16G; ESP=512M; WIPE=0; NVRAM=0; SETUP=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--wipe-disk) [ $# -ge 2 ] || die "--wipe-disk needs a device"; DISK=$(readlink -f "$2"); WIPE=1; shift 2 ;;
+	--source)    [ $# -ge 2 ] || die "--source needs a value"; SRC="$2"; shift 2 ;;
+	--slot-size) [ $# -ge 2 ] || die "--slot-size needs a value"; SLOT="$2"; shift 2 ;;
+	--esp-size)  [ $# -ge 2 ] || die "--esp-size needs a value"; ESP="$2"; shift 2 ;;
+	--setup)     [ $# -ge 2 ] || die "--setup needs a file"; SETUP="$2"; shift 2 ;;
+	--nvram) NVRAM=1; shift ;;
+	*) die "unknown option: $1" ;;
+	esac
+done
+[ "$WIPE" = 1 ] && [ -n "$DISK" ] || die "usage: vos-stateless-install --wipe-disk DISK [--source DIR|FILE.squashfs]"
+[ "$(id -u)" = 0 ] || die "run as root"
+[ -b "$DISK" ] || die "$DISK is not a block device"
+[ "$(lsblk -dno TYPE "$DISK")" = disk ] || [ "$(lsblk -dno TYPE "$DISK")" = loop ] \
+	|| die "$DISK is not a whole disk"
+
+# never touch a disk that is in use
+if [ -n "$(lsblk -nro MOUNTPOINT "$DISK" | grep -v '^$' || true)" ]; then
+	die "$DISK or one of its partitions is mounted"
+fi
+_rootsrc=$(findmnt -no SOURCE / 2>/dev/null || true)
+case "$_rootsrc" in /dev/*) lsblk -nro NAME "$DISK" | grep -qx "${_rootsrc#/dev/}" && die "$DISK holds the running system" ;; esac
+
+if [ -z "$SRC" ]; then
+	if [ -f /run/live/rootfs/filesystem.squashfs ]; then SRC=/run/live/rootfs/filesystem.squashfs
+	elif [ -d /run/live/rootfs ]; then SRC=/
+	else SRC=/; fi
+fi
+
+W=/run/vos-stateless-install; T=$W/target
+mkdir -p "$T"
+
+cleanup() {
+	for m in "$T/etc" "$T/var" "$T/home" "$T/root" "$T/srv" "$T/usr/local" "$T/data" "$T/efi" \
+			"$T/proc" "$T/sys" "$T/dev" "$T"; do umount "$m" 2>/dev/null || true; done
+}
+trap cleanup EXIT INT TERM
+
+part() { # device of partition number $1
+	case "$DISK" in *[0-9]) printf '%sp%s' "$DISK" "$1" ;; *) printf '%s%s' "$DISK" "$1" ;; esac
+}
+
+log "partitioning $DISK (ESP $ESP, slots $SLOT)"
+wipefs -a "$DISK" >/dev/null
+sfdisk -q "$DISK" <<XEOF2
+label: gpt
+size=$ESP, type=U, name=ESP
+size=$SLOT, type=L, name=vos-a
+size=$SLOT, type=L, name=vos-b
+type=L, name=vos-data
+XEOF2
+udevadm settle 2>/dev/null || true
+sleep 1
+P_ESP=$(part 1); P_A=$(part 2); P_B=$(part 3); P_DATA=$(part 4)
+for p in "$P_ESP" "$P_A" "$P_B" "$P_DATA"; do
+	i=0; while [ ! -b "$p" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+	[ -b "$p" ] || die "partition $p did not appear"
+done
+mkfs.vfat -F 32 -n VOSESP "$P_ESP" >/dev/null
+mkfs.xfs -q -f -L vos-a "$P_A"
+mkfs.xfs -q -f -L vos-b "$P_B"
+mkfs.xfs -q -f -L vos-data "$P_DATA"
+
+log "installing the image into slot A from $SRC"
+mount "$P_A" "$T"
+vos_slot_unpack "$SRC" "$T"
+log "removing the live session, rebuilding the initramfs"
+vos_slot_prepare "$P_ESP" a
+KVER=$VOS_SLOT_KVER
+CH="chroot $T /usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive"
+
+if [ -n "$SETUP" ]; then
+	[ -f "$SETUP" ] || die "no such file: $SETUP"
+	log "creating the account (first boot is then a normal login)"
+	# the same assembly the initramfs hook does at every boot
+	D=$T/data
+	mount "$P_DATA" "$D"
+	for d in var home root srv usr/local; do
+		n=$(echo "$d" | tr / -)
+		[ -d "$T/$d" ] || continue
+		mkdir -p "$D/$n"
+		rsync -aHAX "$T/$d/" "$D/$n/"
+		: > "$D/.seeded-$n"
+		mount --bind "$D/$n" "$T/$d"
+	done
+	mkdir -p "$D/etc-layer/upper" "$D/etc-layer/work"
+	mount -t overlay overlay -o "lowerdir=$T/etc,upperdir=$D/etc-layer/upper,workdir=$D/etc-layer/work,index=off" "$T/etc"
+	_helper=$(dirname "$0")/vos-install-helper
+	[ -f "$_helper" ] || _helper=/usr/libexec/vos-install-helper
+	sh "$_helper" --commit-setup "$T" < "$SETUP" || die "account setup failed"
+	for m in "$T/etc" "$T/var" "$T/home" "$T/root" "$T/srv" "$T/usr/local" "$D"; do umount "$m"; done
+fi
+
+log "boot loader on the ESP"
+mount "$P_ESP" "$T/efi"
+_nv="--no-nvram"; [ "$NVRAM" = 1 ] && _nv=""
+$CH grub-install --target=x86_64-efi --efi-directory=/efi --boot-directory=/efi/boot --removable $_nv \
+	--modules="part_gpt xfs search search_label normal configfile linux loadenv echo test" >/dev/null 2>&1 \
+	|| die "grub-install failed"
+# a second copy under its own name (EFI/vos/grubx64.efi): boot managers such as rEFInd list that one even when
+# another disk already provides the removable fallback path. Same boot directory, so one grub.cfg serves both.
+$CH grub-install --target=x86_64-efi --efi-directory=/efi --boot-directory=/efi/boot --bootloader-id=vos $_nv \
+	--modules="part_gpt xfs search search_label normal configfile linux loadenv echo test" >/dev/null 2>&1 \
+	|| log "warning: could not add the named boot loader (EFI/vos); the removable one is still there"
+mkdir -p "$T/efi/boot/grub" "$T/efi/vos/a" "$T/efi/vos/b"
+{ printf '# GRUB Environment Block\n'; head -c 999 /dev/zero | tr '\0' '#'; } > "$T/efi/boot/grub/grubenv"
+cat > "$T/efi/boot/grub/grub.cfg" <<'XEOF2'
+# V\OS A/B boot. grubenv (this directory) holds:
+#   vos_slot   the slot that is known to boot (a or b)
+#   vos_next   set by upgrade-system: try this slot once. GRUB clears it before booting, so
+#              if the new system never calls vos-boot-good the next boot is vos_slot again.
+#   vos_extra  extra kernel arguments (empty normally)
+# Kernels and initrds live on the ESP (/vos/a, /vos/b): GRUB never has to read xfs.
+insmod all_video
+set timeout=3
+set default=0
+load_env
+if [ -z "$vos_slot" ]; then set vos_slot=a; fi
+set vos_boot=$vos_slot
+if [ -n "$vos_next" ]; then
+    set vos_boot=$vos_next
+    set vos_next=
+    save_env vos_next
+fi
+if [ "$vos_boot" = a ]; then set vos_other=b; else set vos_other=a; fi
+set vos_cmd="ro vos.stateless console=tty0 console=ttyS0,115200 $vos_extra"
+
+menuentry 'V\OS' {
+    search --no-floppy --label --set=root VOSESP
+    set vos_bundle_args=
+    if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3 systemd.show_status=false
+    initrd /vos/$vos_boot/initrd.img
+}
+menuentry 'V\OS previous version' {
+    search --no-floppy --label --set=root VOSESP
+    set vos_bundle_args=
+    if [ -f /vos/$vos_other/args ]; then source /vos/$vos_other/args; fi
+    linux /vos/$vos_other/vmlinuz root=LABEL=vos-$vos_other $vos_cmd $vos_bundle_args quiet splash loglevel=3
+    initrd /vos/$vos_other/initrd.img
+}
+menuentry 'V\OS reset settings (/etc back to the defaults)' {
+    search --no-floppy --label --set=root VOSESP
+    set vos_bundle_args=
+    if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args vos.reset-etc quiet splash loglevel=3
+    initrd /vos/$vos_boot/initrd.img
+}
+menuentry 'V\OS (full initramfs: try this if the first entry does not find the disk)' {
+    insmod part_gpt
+    insmod fat
+    search --no-floppy --label VOSESP --set=root
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3
+    initrd /vos/$vos_boot/initrd.full.img
+}
+menuentry 'V\OS Safe Mode' {
+    search --no-floppy --label --set=root VOSESP
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd nomodeset acpi=off noapic nosmp ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons
+    initrd /vos/$vos_boot/initrd.full.img
+}
+menuentry 'V\OS Debug' {
+    search --no-floppy --label --set=root VOSESP
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel systemd.show_status=true vitruvian.sshdebug
+    initrd /vos/$vos_boot/initrd.full.img
+}
+menuentry 'V\OS Recovery' {
+    search --no-floppy --label --set=root VOSESP
+    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel vitruvian.recovery systemd.unit=rescue.target
+    initrd /vos/$vos_boot/initrd.full.img
+}
+XEOF2
+umount "$T/efi"
+sync
+log "done: $DISK carries ESP, slot A (installed), slot B (empty), data"

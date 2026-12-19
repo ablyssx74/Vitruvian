@@ -1,0 +1,18 @@
+#!/bin/sh
+# V: the initramfs only has to find and mount the root. With MODULES=list (set by vos_slot_prepare for the
+# fast initramfs) add every disk, controller, USB, virtual-disk and filesystem driver, but no network,
+# graphics, sound or firmware-hungry ones: those load from the root filesystem later.
+# The full initramfs (MODULES=most) is kept as a boot entry for hardware this list misses.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in prereqs) prereqs; exit 0;; esac
+[ "$MODULES" = list ] || exit 0
+. /usr/share/initramfs-tools/hook-functions
+# disks and controllers: SATA/IDE, SCSI/SAS/RAID/virtual, NVMe, plain block, SD/MMC, software RAID and device-mapper
+manual_add_modules =drivers/ata =drivers/scsi =drivers/nvme =drivers/block =drivers/mmc =drivers/md =drivers/nvdimm
+manual_add_modules virtio_pci virtio_mmio virtio_blk virtio_scsi vmw_pvscsi hv_storvsc hv_vmbus xen-blkfront
+# USB: host controllers and mass storage (USB boot disks), keyboards for the emergency shell
+manual_add_modules =drivers/usb/storage =drivers/usb/host uas usbhid hid-generic hid atkbd i8042 psmouse
+manual_add_modules =drivers/input/keyboard
+# filesystems: the installer's choices plus the ones the stateless boot needs
+manual_add_modules xfs ext4 btrfs vfat fat exfat ntfs3 f2fs squashfs isofs udf overlay nls_cp437 nls_ascii nls_utf8 loop

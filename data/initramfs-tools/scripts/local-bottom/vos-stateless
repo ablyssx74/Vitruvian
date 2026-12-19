@@ -1,0 +1,140 @@
+#!/bin/sh
+# V stateless boot. The slot (the image) is mounted read-only at ${rootmnt}.
+# This script puts the writable parts on the data partition:
+#   /etc  overlay: the slot's /etc below, the data partition's layer above
+#   /var /home /root  bind mounts of directories on the data partition
+# Without a data partition everything is volatile (tmpfs) so the machine still boots.
+#
+# Kernel command line:  vos.stateless  switches this on
+#   vos.data=<dev>        data partition (default LABEL=vos-data)
+#   vos.reset-etc         empty the /etc layer before mounting it (factory defaults)
+#   vos.keep-whiteouts    keep deletions made in /etc across boots (default: a deleted
+#                         file comes back as the default at the next boot)
+#   vos.no-bundles        do not merge the bundle layers over /system and /usr (boot the
+#                         plain image)
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in prereqs) prereqs; exit 0;; esac
+. /scripts/functions
+
+data=LABEL=vos-data; reset_etc=0; keep_wo=0; no_bundles=0; on=0
+for x in $(cat /proc/cmdline); do
+	case $x in
+	vos.stateless) on=1 ;;
+	vos.data=*) data=${x#vos.data=} ;;
+	vos.reset-etc) reset_etc=1 ;;
+	vos.keep-whiteouts) keep_wo=1 ;;
+	vos.no-bundles) no_bundles=1 ;;
+	esac
+done
+[ $on = 1 ] || exit 0
+
+say() { log_begin_msg "vos-stateless: $*"; log_end_msg; }
+mnt=${rootmnt}/data
+[ -d "$mnt" ] || { say "no /data in the image, cannot mount the data partition"; exit 0; }
+
+# find the data partition
+dev=
+case $data in
+LABEL=*) want=/dev/disk/by-label/${data#LABEL=} ;;
+UUID=*)  want=/dev/disk/by-uuid/${data#UUID=} ;;
+PARTUUID=*) want=/dev/disk/by-partuuid/${data#PARTUUID=} ;;
+*)       want=$data ;;
+esac
+i=0
+while [ $i -lt 40 ]; do
+	[ -b "$want" ] && { dev=$want; break; }
+	command -v udevadm >/dev/null && udevadm settle --timeout=2 2>/dev/null
+	sleep 0.5; i=$((i + 1))
+done
+
+volatile=0
+if [ -n "$dev" ] && mount -t xfs -o noatime "$dev" "$mnt" 2>/dev/null; then
+	say "data partition $dev"
+else
+	say "WARNING: no data partition ($data): settings and files are lost at shutdown"
+	mount -t tmpfs -o mode=755 tmpfs "$mnt"
+	volatile=1
+fi
+
+# bundles the new image ships itself: remove their files from the layers while nothing is mounted
+if [ -d "$mnt/bundles/.pending-drop" ]; then
+	for pd in "$mnt"/bundles/.pending-drop/*/; do
+		[ -f "${pd}files" ] || continue
+		while IFS= read -r f; do
+			case $f in
+			/system/*) rm -f "$mnt/system-layer/upper$f" ;;
+			/usr/*)    rm -f "$mnt/usr-layer/upper$f" ;;
+			esac
+		done < "${pd}files"
+		[ -f "${pd}dirs" ] && sort -r "${pd}dirs" | while IFS= read -r x; do
+			case $x in
+			/system/*) rmdir "$mnt/system-layer/upper$x" 2>/dev/null ;;
+			/usr/*)    rmdir "$mnt/usr-layer/upper$x" 2>/dev/null ;;
+			esac
+		done
+		say "bundle $(basename "$pd") is part of the new image, dropped"
+	done
+	rm -rf "$mnt/bundles/.pending-drop"
+fi
+
+# /system and /usr: overlays whose upper layer holds installed bundles (apps added later).
+# Mounted read-only (a mount flag, not the filesystem): vos-bundle makes its own private
+# mount writable while it installs or removes something.
+mount_layer() {
+	_l=$mnt/$1-layer
+	rm -rf "$_l/work"; mkdir -p "$_l/upper" "$_l/work"
+	mount -t overlay overlay -o "lowerdir=${rootmnt}/$1,upperdir=$_l/upper,workdir=$_l/work,index=off" "${rootmnt}/$1" || return 1
+	mount -o remount,bind,ro "${rootmnt}/$1" 2>/dev/null || true
+}
+if [ $no_bundles = 0 ]; then
+	for d in system usr; do
+		[ -d "${rootmnt}/$d" ] || continue
+		mount_layer $d || { say "WARNING: could not mount the /$d bundle layer"; continue; }
+	done
+	# a damaged layer must not stop the boot
+	if [ ! -e "${rootmnt}/system/Deskbar" ] || [ ! -e "${rootmnt}/usr/bin/env" ]; then
+		say "the bundle layers are damaged, booting the plain image"
+		umount "${rootmnt}/usr" 2>/dev/null; umount "${rootmnt}/system" 2>/dev/null
+		rm -rf "$mnt/system-layer" "$mnt/usr-layer"
+	fi
+fi
+
+# /var /home /root /srv /usr/local: copied from the image the first time
+for d in var home root srv usr/local; do
+	n=$(echo "$d" | tr / -)
+	[ -d "${rootmnt}/$d" ] || continue
+	if [ ! -e "$mnt/.seeded-$n" ]; then
+		mkdir -p "$mnt/$n"
+		rsync -aHAX "${rootmnt}/$d/" "$mnt/$n/" 2>/dev/null
+		: > "$mnt/.seeded-$n"
+	fi
+	mount --bind "$mnt/$n" "${rootmnt}/$d"
+done
+# mount points of removable volumes: V's mount_server makes directories under /media
+for d in media mnt; do
+	[ -d "${rootmnt}/$d" ] && mount -t tmpfs -o mode=755 tmpfs "${rootmnt}/$d"
+done
+
+# /etc
+up=$mnt/etc-layer
+[ $reset_etc = 1 ] && { say "resetting /etc to the defaults"; rm -rf "$up"; }
+mkdir -p "$up/upper" "$up/work"
+if [ $keep_wo = 0 ]; then
+	# overlay deletions are character devices; remove them so defaults return
+	find "$up/upper" -type c -exec rm -f {} + 2>/dev/null
+fi
+rm -f "$up/upper/ld.so.cache"
+rm -rf "$up/work" && mkdir -p "$up/work"
+mount -t overlay overlay -o "lowerdir=${rootmnt}/etc,upperdir=$up/upper,workdir=$up/work,index=off" "${rootmnt}/etc" \
+	|| say "WARNING: could not mount the /etc overlay"
+
+# a damaged /etc layer must not stop the boot: fall back to the defaults
+if [ ! -e "${rootmnt}/etc/passwd" ] || [ ! -e "${rootmnt}/etc/os-release" ] || [ ! -e "${rootmnt}/etc/systemd" ]; then
+	say "the /etc layer is damaged, using the defaults"
+	umount "${rootmnt}/etc"
+	rm -rf "$up"; mkdir -p "$up/upper" "$up/work"
+	mount -t overlay overlay -o "lowerdir=${rootmnt}/etc,upperdir=$up/upper,workdir=$up/work,index=off" "${rootmnt}/etc"
+fi
+[ $volatile = 1 ] && : > /run/vos-volatile
+exit 0

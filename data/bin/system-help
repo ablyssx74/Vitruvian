@@ -1,0 +1,60 @@
+#!/bin/sh
+# V\OS: a summary of the commands and boot options of the stateless, A/B system.
+cat <<'HELP'
+V\OS stateless system: commands
+
+  system-help                     this summary
+
+  vos-stateless-install --wipe-disk DISK [--setup FILE] [--source IMAGE]
+                                  Lay out a whole disk (boot, slot A, slot B, data) and install
+                                  V into slot A. DESTROYS everything on DISK. --setup FILE gives
+                                  the account (username=, password=, hostname=, autologin=1).
+
+  upgrade-system [--check|--status|--rollback|--yes]
+                                  Upgrade V: checks the signed release manifest (/etc/vos/upgrade.conf),
+                                  downloads the new system image, writes it into the idle slot and
+                                  makes the next boot try it once. --check only looks (exit 10 =
+                                  a newer version exists), --status shows both slots, --rollback
+                                  makes the other slot the default. Needs sudo.
+
+  vos-bundle install FILE.deb|FILE.vosbundle | remove NAME | list | info NAME | verify
+                                  Add or remove an app. It is installed into a writable layer on the
+                                  data partition, shows up at once, survives upgrades, and removing
+                                  it gives the space back. It may not replace files of the image.
+                                  Maintainer scripts of a .deb are not run. Needs sudo.
+
+How the system is laid out
+
+  The system image (slot A or B) is read-only: /usr and the rest of the image cannot be changed
+  while V runs. What you change lives on the data partition (label vos-data, mounted at /data):
+     /home /var /root /srv /usr/local   your files and state, kept across upgrades
+     /etc                               an overlay: the image's /etc below, your changes above
+  /system /usr                       read-only; apps you add (vos-bundle) sit in a layer above
+  Delete a file in /etc and the image's default comes back at the next boot.
+  The mount points /media and /mnt are in memory (removable volumes are mounted there).
+
+Boot menu entries
+
+  V\OS                            the current slot
+  V\OS previous version           the other slot (the system before the last upgrade)
+  V\OS reset settings             /etc back to the image's defaults; /home and /var are kept
+  V\OS Safe Mode / Debug / Recovery
+
+Kernel command line options (edit an entry with 'e' in the boot menu)
+
+  vos.stateless                   use the layout above (set by the entries)
+  vos.reset-etc                   empty the /etc layer this boot
+  vos.keep-whiteouts              keep files you deleted in /etc deleted across boots
+  vos.no-bundles                  boot the plain image, without the apps added with vos-bundle
+  vos.data=LABEL=...|UUID=...     use another data partition
+
+After an upgrade the new version runs once as a trial: if it starts and the desktop stays up,
+it becomes the default (vos-boot-good); if not, the next boot is the old version again.
+
+Useful files and places
+
+  /data/etc-layer/upper           your /etc changes (delete its contents = factory settings)
+  /run/vos-volatile               exists when no data partition was found: nothing is saved
+
+Coming (not available yet): upgrade-system --verify, bundles for the NVIDIA driver and the big apps.
+HELP
