@@ -1,0 +1,107 @@
+#!/bin/sh
+#
+# vos-bundle-backend: what vos-apt-helper does on the stateless V\OS. The Store and Package Manager (and anything else
+# that asks the helper) install and remove packages through it, and on this system a package is a bundle: /usr and
+# /system are read-only, so apt-get could not install anything. This script is the one place that maps the helper's
+# verbs onto vos-bundle; the helper calls it when /usr is a bundle layer, and the applications are not changed.
+#
+# It prints progress as apt does with APT::Status-Fd ("pmstatus:<package>:<percent>:<text>"), which is what the
+# applications read, and exits non-zero if something failed. Run by root (the helper is started with pkexec).
+set -u
+PATH=/usr/sbin:/sbin:/usr/bin:/bin
+export PATH LANG=C LC_ALL=C DEBIAN_FRONTEND=noninteractive
+
+REG=/data/bundles
+verb=${1:-}
+[ $# -ge 1 ] && shift
+
+progress() { printf 'pmstatus:%s:%s:%s\n' "$1" "$2" "$3"; }
+bare() { printf '%s' "${1%%:*}"; }		# the name without an architecture qualifier
+is_bundle() { [ -f "$REG/$1/info" ]; }
+in_image() { grep -q "^Package: $1\$" /usr/share/vos/image-dpkg-status 2>/dev/null; }
+bundle_version() { sed -n 's/^version=//p' "$REG/$1/info"; }
+
+case "$verb" in
+install)
+	total=$#; done=0; rc=0
+	for arg in "$@"; do
+		name=$(bare "$arg")
+		if is_bundle "$name"; then
+			echo "vos-apt-helper: $name is already installed" >&2
+		elif in_image "$name"; then
+			echo "vos-apt-helper: $name is part of the system image already" >&2
+		else
+			progress "$name" $((done * 100 / total)) "Installing $name"
+			if vos-bundle install "$name"; then
+				progress "$name" $(((done + 1) * 100 / total)) "Installed $name"
+			else
+				echo "vos-apt-helper: could not install $name" >&2
+				rc=1
+			fi
+		fi
+		done=$((done + 1))
+	done
+	exit $rc
+	;;
+remove|purge)
+	total=$#; done=0; rc=0
+	for arg in "$@"; do
+		name=$(bare "$arg")
+		if is_bundle "$name"; then
+			progress "$name" $((done * 100 / total)) "Removing $name"
+			if vos-bundle remove "$name"; then
+				progress "$name" $(((done + 1) * 100 / total)) "Removed $name"
+			else
+				echo "vos-apt-helper: could not remove $name" >&2
+				rc=1
+			fi
+		elif in_image "$name"; then
+			echo "vos-apt-helper: $name is part of the system image: it is replaced by a new image (upgrade-system), not removed" >&2
+			rc=1
+		else
+			echo "vos-apt-helper: $name is not installed" >&2
+		fi
+		done=$((done + 1))
+	done
+	exit $rc
+	;;
+upgrade|full-upgrade)
+	# the bundles for which the package lists have a newer version. The new file is fetched first: nothing is taken
+	# off before there is something to put in its place.
+	work=$(mktemp -d /var/tmp/vos-bundle-upgrade.XXXXXX) || exit 1
+	trap 'rm -rf "$work"' EXIT
+	list=
+	for d in "$REG"/*/; do
+		[ -f "${d}info" ] || continue
+		name=$(sed -n 's/^name=//p' "${d}info"); ver=$(sed -n 's/^version=//p' "${d}info")
+		cand=$(apt-cache policy "$name" 2>/dev/null | sed -n 's/^  Candidate: //p')
+		[ -n "$cand" ] && [ "$cand" != "(none)" ] || continue
+		dpkg --compare-versions "$cand" gt "$ver" && list="$list $name=$cand"
+	done
+	total=0; for _ in $list; do total=$((total + 1)); done
+	if [ "$total" = 0 ]; then echo "vos-apt-helper: every installed app is up to date" >&2; exit 0; fi
+	done=0; rc=0
+	for spec in $list; do
+		name=${spec%%=*}
+		progress "$name" $((done * 100 / total)) "Upgrading $name"
+		if (cd "$work" && rm -f ./*.deb && apt-get -q download "$spec") \
+			&& vos-bundle remove "$name" && vos-bundle install "$work"/*.deb; then
+			progress "$name" $(((done + 1) * 100 / total)) "Upgraded $name"
+		else
+			echo "vos-apt-helper: could not upgrade $name" >&2
+			rc=1
+		fi
+		done=$((done + 1))
+	done
+	exit $rc
+	;;
+configure-pending|fix-broken)
+	# nothing is half-installed on this system: bundles are all or nothing. Only the package list is brought up to date.
+	vos-bundle sync-status
+	exit $?
+	;;
+*)
+	echo "vos-bundle-backend: unknown verb: $verb" >&2
+	exit 2
+	;;
+esac

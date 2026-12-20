@@ -495,6 +495,15 @@ do_source_set_enabled() {
     fi
 }
 
+# On the stateless V\OS /usr is a read-only layer and a package is a bundle (vos-bundle): the verbs that change the
+# installed packages go to /usr/libexec/vos-bundle-backend, which maps them onto vos-bundle. The checks above and in each
+# verb have run by then. The applications that call this helper (Store, Package Manager) need no change.
+stateless_hook() {
+    if [ -x /usr/libexec/vos-bundle-backend ] && [ -d /data/bundles ] && grep -q ' /usr overlay ' /proc/mounts 2>/dev/null; then
+        exec /usr/libexec/vos-bundle-backend "$@"
+    fi
+}
+
 # Fixed verb table, never a lookup built from input. A verb that takes
 # no arguments and got some is a hard failure.
 case "$verb" in
@@ -509,6 +518,7 @@ case "$verb" in
                 exit 2
             fi
         done
+        stateless_hook "$verb" "$@"
         exec apt-get -y \
             -o Dpkg::Options::=--force-confdef \
             -o Dpkg::Options::=--force-confold \
@@ -521,6 +531,7 @@ case "$verb" in
         ;;
     upgrade|full-upgrade)
         [ $# -eq 0 ] || { echo "vos-apt-helper: $verb takes no packages" >&2; exit 2; }
+        stateless_hook "$verb"
         exec apt-get -y \
             -o Dpkg::Options::=--force-confdef \
             -o Dpkg::Options::=--force-confold \
@@ -529,10 +540,12 @@ case "$verb" in
         ;;
     configure-pending)
         [ $# -eq 0 ] || { echo "vos-apt-helper: configure-pending takes no packages" >&2; exit 2; }
+        stateless_hook "$verb"
         exec dpkg --configure -a
         ;;
     fix-broken)
         [ $# -eq 0 ] || { echo "vos-apt-helper: fix-broken takes no packages" >&2; exit 2; }
+        stateless_hook "$verb"
         dpkg --configure -a || true
         exec apt-get -y \
             -o Dpkg::Options::=--force-confdef \

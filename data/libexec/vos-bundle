@@ -13,6 +13,7 @@
 #                                                REQUIRES_KERNEL, KERNEL_ARGS, POST in the environment
 #   vos-bundle reconcile NEWSLOT_DIR             (used by upgrade-system)
 #   vos-bundle setup NAME                        run the setup recipe of an installed bundle again
+#   vos-bundle sync-status                       list the bundles as installed packages for apt, the Store and Package Manager
 #
 # /system and /usr are read-only, with a writable layer on the data partition. Installing writes
 # into that layer through a private writable view of the mounts, so the app is there at once
@@ -30,7 +31,7 @@ log() { printf '%s\n' "$*"; }
 die() { VB_DIED=1; printf 'vos-bundle: %s\n' "$*" >&2; exit 1; }
 # with set -e a failing command would end the script without a word: say so
 trap 'rc=$?; [ "$rc" = 0 ] || [ -n "${VB_DIED:-}" ] || printf "vos-bundle: stopped unexpectedly (exit status %s)\n" "$rc" >&2' EXIT
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
 [ $# -ge 1 ] || usage
 cmd=$1; shift
@@ -99,7 +100,7 @@ reconcile)
 		fi
 	done
 	exit 0 ;;
-install|remove|setup) ;;
+install|remove|setup|sync-status) ;;
 *) usage ;;
 esac
 
@@ -218,6 +219,35 @@ fetch_deps() {   # $1 = absolute path of the .deb; prints the paths of the depen
 # Remove the files of the bundle registered in $1. A file the bundle REPLACED (the image has one too) is deleted from the
 # layer's upper directory, which uncovers the image's file again; deleting it through /usr or /system would leave a
 # whiteout that hides the original. Prints the number of files removed in $n.
+# The Store and Package Manager (and apt) read /var/lib/dpkg/status: a bundle is no dpkg package, so they would not know it
+# was installed. The file is made from the image's package list and the bundles, so it always says what is really there.
+# (An image package that a bundle replaces is listed once, as the bundle.)
+sync_dpkg_status() {
+	_img=/usr/share/vos/image-dpkg-status; [ -f "$_img" ] || return 0
+	[ -d /var/lib/dpkg ] || return 0
+	_new=/var/lib/dpkg/status.vos-new; _names=
+	for _d in "$REG"/*/; do
+		[ -f "${_d}info" ] && [ -s "${_d}control" ] || continue
+		_names="$_names $(sed -n 's/^name=//p' "${_d}info")"
+	done
+	{
+		awk -v names="$_names" 'BEGIN { RS = ""; ORS = "\n\n"; n = split(names, a, " "); for (i = 1; i <= n; i++) skip[a[i]] = 1 }
+			{ p = ""; if (match($0, /(^|\n)Package: [^\n]*/)) { p = substr($0, RSTART, RLENGTH); sub(/^\n?Package: /, "", p) }
+			  if (!(p in skip)) print }' "$_img"
+		for _d in "$REG"/*/; do
+			[ -f "${_d}info" ] && [ -s "${_d}control" ] || continue
+			{ sed -e '/^[[:space:]]*$/d' "${_d}control"; printf 'Status: install ok installed\n\n'; }
+		done
+	} > "$_new" 2>/dev/null || { rm -f "$_new"; return 0; }
+	[ -s "$_new" ] || { rm -f "$_new"; return 0; }
+	# (the package tools take this lock; wait a little for them)
+	exec 8>/var/lib/dpkg/lock-frontend 2>/dev/null || true
+	flock -w 10 8 2>/dev/null || log "warning: the package tools hold the dpkg lock; the package list was not updated"
+	chmod 644 "$_new"
+	cp -p /var/lib/dpkg/status /var/lib/dpkg/status-old 2>/dev/null || true
+	mv -f "$_new" /var/lib/dpkg/status
+	flock -u 8 2>/dev/null || true
+}
 rm_bundle_files() {
 	n=0
 	while IFS= read -r f; do
@@ -271,6 +301,7 @@ need_layers
 mkdir -p "$REG"
 exec 9>"$REG/.lock"; flock -n 9 || die "another vos-bundle is running"
 
+if [ "$cmd" = sync-status ]; then writable; sync_dpkg_status; log "The package list is up to date."; exit 0; fi
 if [ "$cmd" = setup ]; then
 	[ $# = 1 ] && [ -f "$REG/$1/info" ] || die "no such bundle: ${1:-}"
 	_rf=$(recipe_file "$1") || die "there is no setup recipe for $1"
@@ -289,6 +320,7 @@ if [ "$cmd" = remove ]; then
 	run_post "$post"
 	log "Removed $name ($n files)."
 	autoremove_deps
+	sync_dpkg_status
 	refresh_args
 	exit 0
 fi
@@ -422,6 +454,7 @@ sync
 run_post "${post:-}"
 set_program_attrs "$st/files"
 if _rf=$(recipe_file "$name"); then cp "$_rf" "$REG/$name/recipe"; log "Setting up $name ..."; apply_recipe "$_rf"; fi
+[ -n "${VOS_BUNDLE_DEP:-}" ] || sync_dpkg_status
 refresh_args
 [ -n "${VOS_BUNDLE_DEP:-}" ] || rm -rf "$REG/.cache"
 log "Installed $name $version ($(grep -c . "$st/files") files)."
