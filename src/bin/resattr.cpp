@@ -141,9 +141,11 @@ write_attributes(BNode &out, const char *inFileName, BResources &resources,
 		}
 
 		// construct a name, if the resource doesn't have one
+		// (an empty name is none as well: an attribute cannot have one, and the
+		// Deskbar has some resources like that)
 		char nameBuffer[32];
-		if (!name) {
-			sprintf(nameBuffer, "unnamed_%d\n", resIndex);
+		if (name == NULL || name[0] == '\0') {
+			snprintf(nameBuffer, sizeof(nameBuffer), "unnamed_%d", resIndex);
 			name = nameBuffer;
 		}
 
