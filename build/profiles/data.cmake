@@ -45,6 +45,9 @@ install(FILES data/glib-2.0/schemas/90_vos.gschema.override
 # dark window colours for GTK apps (virt-manager, ...)
 install(FILES data/etc/gtk-3.0/settings.ini DESTINATION /etc/gtk-3.0/ COMPONENT data)
 install(FILES data/etc/gtk-4.0/settings.ini DESTINATION /etc/gtk-4.0/ COMPONENT data)
+# dark KDE/Qt colours, put on the config search path by janus_session when the panel is dark
+install(FILES data/share/vos/dark-config/kdeglobals
+  DESTINATION /usr/share/vos/dark-config/ COMPONENT data)
 install(FILES data/etc/firefox-esr/vos.js
   DESTINATION /etc/firefox-esr/ COMPONENT data)
 install(PROGRAMS data/libexec/vos-desktop-sync

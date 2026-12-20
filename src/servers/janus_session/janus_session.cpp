@@ -634,7 +634,7 @@ apply_user_locale()
 }
 
 
-// GTK programs start in the light theme: the X server's settings name a theme (Adwaita-dark) that GTK 3 does not have as a
+// GTK and KDE programs start in the light theme: the X server's settings name a theme (Adwaita-dark) that GTK 3 does not have as a
 // folder, so it falls back to the light one. With a dark panel colour in the user's V\\OS appearance, GTK_THEME makes them dark
 // (Adwaita:dark is built into GTK 3 and 4). It is read when the session starts: a change in Appearance reaches GTK programs at the
 // next login. A GTK_THEME the user has set wins. Runs in a forked child, so the euid switch is safe.
@@ -664,8 +664,23 @@ apply_gtk_theme()
 	const uint32 red = ((uint32)panel >> 16) & 0xff;
 	const uint32 green = ((uint32)panel >> 8) & 0xff;
 	const uint32 blue = (uint32)panel & 0xff;
-	if ((299 * red + 587 * green + 114 * blue) / 1000 < 128)
-		setenv("GTK_THEME", "Adwaita:dark", 0);
+	if ((299 * red + 587 * green + 114 * blue) / 1000 >= 128)
+		return;
+	setenv("GTK_THEME", "Adwaita:dark", 0);
+
+	// KDE and Qt 6 programs take their colours from kdeglobals through KDE's
+	// platform theme (the plasma-integration package). Put the dark scheme at
+	// the front of the config search path, behind the user's own kdeglobals.
+	if (access("/usr/lib/x86_64-linux-gnu/qt6/plugins/platformthemes/"
+			"KDEPlasmaPlatformTheme6.so", R_OK) == 0
+		&& access("/usr/share/vos/dark-config/kdeglobals", R_OK) == 0) {
+		setenv("QT_QPA_PLATFORMTHEME", "kde", 0);
+		const char* dirs = getenv("XDG_CONFIG_DIRS");
+		std::string value = "/usr/share/vos/dark-config";
+		if (dirs != NULL && dirs[0] != '\0')
+			value += std::string(":") + dirs;
+		setenv("XDG_CONFIG_DIRS", value.c_str(), 1);
+	}
 }
 
 
