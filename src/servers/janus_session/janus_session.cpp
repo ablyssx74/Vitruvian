@@ -649,6 +649,11 @@ apply_session_env(const char* name)
 	setenv("XDG_SESSION_DESKTOP", "vos",       1);
 	// Native plugin first; Qt falls back to X when it is missing.
 	setenv("QT_QPA_PLATFORM", "haiku;xcb", 0);
+	// GTK draws through X. Without this a GTK client with no WAYLAND_DISPLAY takes
+	// the default socket wayland-0, which is the first HaiWay server (Firefox's, when
+	// it runs): its windows then join that program's team in the Deskbar. A program
+	// that wants Wayland sets GDK_BACKEND itself (the Firefox start script does).
+	setenv("GDK_BACKEND", "x11", 0);
 	// Firefox uses the native tab; other GTK clients keep their default.
 	setenv("MOZ_GTK_TITLEBAR_DECORATION", "system", 0);
 	// Debian's user PATH: games live outside the system default.
