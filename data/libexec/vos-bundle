@@ -195,7 +195,7 @@ fetch_deps() {   # $1 = absolute path of the .deb; prints the paths of the depen
 	apt-get update -qq $_apt >/dev/null 2>&1 || log "warning: could not refresh the package lists (offline?); using the old ones"
 	# shellcheck disable=SC2086
 	apt-get install -y -q --no-install-recommends --download-only $_apt "$1" >"$REG/.apt.log" 2>&1 \
-		|| { grep -E '^E:|Depends:|Conflicts:|Breaks:|unmet|Unable' "$REG/.apt.log" | head -10; die "apt could not work out the dependencies of $(basename "$1") (nothing was changed)"; }
+		|| { grep -E '^E:|Depends:|Conflicts:|Breaks:|unmet|Unable' "$REG/.apt.log" | head -10 >&2; die "apt could not work out the dependencies of $(basename "$1") (nothing was changed)"; }
 	ls "$_ar"/*.deb 2>/dev/null || true
 }
 
