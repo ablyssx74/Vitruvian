@@ -484,7 +484,9 @@ WorkerThread::_PerformInstall(partition_id targetPartitionID,
 
 	// A planned target does not exist yet; the helper resolves it from
 	// the plan's role=root volume once the plan has been applied.
-	if (targetPartitionID != (partition_id)kPlannedPartitionId) {
+	if (!spec.statelessDisk.IsEmpty()) {
+		devicePath = spec.statelessDisk;
+	} else if (targetPartitionID != (partition_id)kPlannedPartitionId) {
 		BDiskDevice device;
 		BPartition* partition;
 		status_t err = fDDRoster.GetPartitionWithID(targetPartitionID, &device,
@@ -554,6 +556,22 @@ WorkerThread::_RunFullInstall(const char* devicePath, const InstallSpec& spec,
 		}
 	}
 
+	bool stateless = !spec.statelessDisk.IsEmpty();
+	char setupPath[64] = "";
+	if (stateless) {
+		// vos-stateless-install reads the account settings from a file.
+		snprintf(setupPath, sizeof(setupPath), "/tmp/vos-install-setup-XXXXXX");
+		int fd = mkstemp(setupPath);
+		if (fd < 0)
+			return B_ERROR;
+		ssize_t written = write(fd, fSetupConf.String(), fSetupConf.Length());
+		close(fd);
+		if (written < 0 || (size_t)written != (size_t)fSetupConf.Length()) {
+			unlink(setupPath);
+			return B_ERROR;
+		}
+	}
+
 	// One helper run does plan, copy, config and bootloader, so the
 	// user's single confirmation covers every disk write.
 	BString swapArg;
@@ -562,57 +580,78 @@ WorkerThread::_RunFullInstall(const char* devicePath, const InstallSpec& spec,
 	int argc = 0;
 	argv[argc++] = "pkexec";
 	argv[argc++] = kInstallHelper;
-	argv[argc++] = "--full-install";
-	if (devicePath != NULL && devicePath[0] != '\0')
-		argv[argc++] = devicePath;
-	if (planPath[0] != '\0') {
-		argv[argc++] = "--plan";
-		argv[argc++] = planPath;
-	}
-	if (spec.allowReformatEsp)
-		argv[argc++] = "--allow-reformat-esp";
-	if (spec.efiMode == "removable")
-		argv[argc++] = "--removable";
-	if (!spec.espPath.IsEmpty()) {
-		argv[argc++] = "--esp";
-		argv[argc++] = spec.espPath.String();
-	}
-	if (!spec.biosMode.IsEmpty()) {
-		argv[argc++] = "--bios";
-		argv[argc++] = spec.biosMode.String();
-	}
-	if (spec.allowClobberEfi)
-		argv[argc++] = "--allow-clobber-efi";
-	if (spec.nvram)
-		argv[argc++] = "--nvram";
-	if (spec.keepSsh)
-		argv[argc++] = "--keep-ssh";
-	if (!spec.swapMode.IsEmpty()) {
-		if (spec.swapMode == "partition") {
-			swapArg << "partition:"
-				<< (spec.swapDevice.IsEmpty() ? "plan"
-					: spec.swapDevice.String());
-		} else {
-			swapArg = spec.swapMode;
+	if (stateless) {
+		argv[argc++] = "--stateless-install";
+		argv[argc++] = "--wipe-disk";
+		argv[argc++] = spec.statelessDisk.String();
+		argv[argc++] = "--setup";
+		argv[argc++] = setupPath;
+		argv[argc++] = "--apps";
+		argv[argc++] = spec.apps.IsEmpty() ? "none" : spec.apps.String();
+		if (!spec.fs.IsEmpty()) {
+			argv[argc++] = "--fs";
+			argv[argc++] = spec.fs.String();
 		}
-		argv[argc++] = "--swap";
-		argv[argc++] = swapArg.String();
-		if (spec.swapMode != "none" && spec.swapMode != "partition"
-			&& spec.swapSizeMiB > 0) {
-			swapSizeArg << spec.swapSizeMiB;
-			argv[argc++] = "--swap-size";
-			argv[argc++] = swapSizeArg.String();
+		if (spec.nvram)
+			argv[argc++] = "--nvram";
+	} else {
+		argv[argc++] = "--full-install";
+		if (devicePath != NULL && devicePath[0] != '\0')
+			argv[argc++] = devicePath;
+		if (planPath[0] != '\0') {
+			argv[argc++] = "--plan";
+			argv[argc++] = planPath;
+		}
+		if (spec.allowReformatEsp)
+			argv[argc++] = "--allow-reformat-esp";
+		if (spec.efiMode == "removable")
+			argv[argc++] = "--removable";
+		if (!spec.espPath.IsEmpty()) {
+			argv[argc++] = "--esp";
+			argv[argc++] = spec.espPath.String();
+		}
+		if (!spec.biosMode.IsEmpty()) {
+			argv[argc++] = "--bios";
+			argv[argc++] = spec.biosMode.String();
+		}
+		if (spec.allowClobberEfi)
+			argv[argc++] = "--allow-clobber-efi";
+		if (spec.nvram)
+			argv[argc++] = "--nvram";
+		if (spec.keepSsh)
+			argv[argc++] = "--keep-ssh";
+		if (!spec.swapMode.IsEmpty()) {
+			if (spec.swapMode == "partition") {
+				swapArg << "partition:"
+					<< (spec.swapDevice.IsEmpty() ? "plan"
+						: spec.swapDevice.String());
+			} else {
+				swapArg = spec.swapMode;
+			}
+			argv[argc++] = "--swap";
+			argv[argc++] = swapArg.String();
+			if (spec.swapMode != "none" && spec.swapMode != "partition"
+				&& spec.swapSizeMiB > 0) {
+				swapSizeArg << spec.swapSizeMiB;
+				argv[argc++] = "--swap-size";
+				argv[argc++] = swapSizeArg.String();
+			}
 		}
 	}
 	argv[argc] = NULL;
 
 	int inPipe[2];
 	int outPipe[2];
-	if (pipe2(inPipe, O_CLOEXEC) < 0)
+	if (pipe2(inPipe, O_CLOEXEC) < 0) {
+		if (setupPath[0] != '\0')
+			unlink(setupPath);
 		return B_ERROR;
+	}
 	if (pipe2(outPipe, O_CLOEXEC) < 0) {
 		close(inPipe[0]);
 		close(inPipe[1]);
+		if (setupPath[0] != '\0')
+			unlink(setupPath);
 		return B_ERROR;
 	}
 
@@ -622,6 +661,8 @@ WorkerThread::_RunFullInstall(const char* devicePath, const InstallSpec& spec,
 		close(inPipe[1]);
 		close(outPipe[0]);
 		close(outPipe[1]);
+		if (setupPath[0] != '\0')
+			unlink(setupPath);
 		return B_ERROR;
 	}
 	if (pid == 0) {
@@ -640,7 +681,7 @@ WorkerThread::_RunFullInstall(const char* devicePath, const InstallSpec& spec,
 	close(outPipe[1]);
 
 	const char* buf = fSetupConf.String();
-	size_t left = fSetupConf.Length();
+	size_t left = stateless ? 0 : fSetupConf.Length();
 	status_t writeErr = B_OK;
 	while (left > 0) {
 		ssize_t n = write(inPipe[1], buf, left);
@@ -736,6 +777,8 @@ WorkerThread::_RunFullInstall(const char* devicePath, const InstallSpec& spec,
 		if (r < 0) {
 			if (errno == EINTR)
 				continue;
+			if (setupPath[0] != '\0')
+				unlink(setupPath);
 			return B_ERROR;
 		}
 		if (deadline > 0 && system_time() >= deadline) {
@@ -747,6 +790,9 @@ WorkerThread::_RunFullInstall(const char* devicePath, const InstallSpec& spec,
 		nanosleep(&ts, NULL);
 	}
 
+	// the account settings file has done its job
+	if (setupPath[0] != '\0')
+		unlink(setupPath);
 	if (canceled)
 		return B_CANCELED;
 	if (planPath[0] != '\0' && getenv("VOS_KEEP_PLAN") == NULL) {

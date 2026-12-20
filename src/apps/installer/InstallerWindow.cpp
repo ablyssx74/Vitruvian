@@ -44,6 +44,10 @@
 #include <MenuBar.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <MessageRunner.h>
+#include <ScrollView.h>
+#include <ScrollBar.h>
+#include <GroupView.h>
 #include <Partition.h>
 #include <Path.h>
 #include <PopUpMenu.h>
@@ -61,7 +65,9 @@
 #include <RootExpansion.h>
 #include <RootMedia.h>
 
+#include "AppsListView.h"
 #include "InstallerDefs.h"
+#include "StatelessApps.h"
 #include "PartitionMenuItem.h"
 #include "tracker_private.h"
 #include "TargetSetupWindow.h"
@@ -82,6 +88,13 @@ static const uint32 kMsgInPlaceSelected = 'iINP';
 static const uint32 kMsgBootChoice      = 'iBCH';
 static const uint32 kMsgSwapChoice      = 'iSWC';
 static const uint32 kMsgSwapSize        = 'iSWS';
+static const uint32 kMsgAppsAll         = 'iAPA';
+static const uint32 kMsgAppsNone        = 'iAPN';
+static const uint32 kMsgNetPoll         = 'iNET';
+static const uint32 kMsgFsChoice        = 'iFSC';
+
+// The slots (2 x 16 GiB), the boot partition and room for /home and the apps.
+static const int64 kMinDiskMiB = 40 * 1024;
 
 // Real partition IDs are >= 0; -2 tags the in-place pseudo-item.
 static const int32 kInPlacePartitionId = -2;
@@ -325,13 +338,18 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		B_TITLED_WINDOW,
 		B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS),
 	fSetupMode(setupMode),
+	fStatelessMode(!setupMode && stateless_install_available()),
 	fInstallStatus(kReadyForInstall),
 	fWorkerThread(new WorkerThread(BMessenger(this))),
 	fCopyEngineCancelSemaphore(-1),
 	fBootloaderExplicit(false),
 	fSwapExplicit(false),
 	fPlanSwapHintMiB(0),
-	fPlanSwapMiB(0)
+	fPlanSwapMiB(0),
+	fAppsList(NULL),
+	fNetRunner(NULL),
+	fHasNetwork(false),
+	fNetworkKnown(false)
 {
 	fDestMenu = new BPopUpMenu(B_TRANSLATE("scanning" B_UTF8_ELLIPSIS),
 		true, false);
@@ -479,6 +497,28 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		.Add(fAutologinCheck, 0, 16, 2)
 		.AddGlue(0, 17, 2);
 
+	// The file system of the stateless layout; ext4 is listed but not available yet.
+	fFsMenu = new BPopUpMenu("fsChoice");
+	BMenuItem* xfsItem = new BMenuItem(B_TRANSLATE("XFS (recommended)"),
+		new BMessage(kMsgFsChoice));
+	xfsItem->SetMarked(true);
+	BMenuItem* ext4Item = new BMenuItem(
+		B_TRANSLATE("ext4 (not available yet)"), new BMessage(kMsgFsChoice));
+	ext4Item->SetEnabled(false);
+	fFsMenu->AddItem(xfsItem);
+	fFsMenu->AddItem(ext4Item);
+	fFsField = new BMenuField("fsField", B_TRANSLATE("File system:"),
+		fFsMenu);
+	fFsNote = new BStringView("fsNote", B_TRANSLATE("XFS keeps the "
+		"attributes of V\\OS programs without a size limit."));
+	fFsNote->SetFont(&smallFont, B_FONT_SIZE);
+	fFsNote->SetTruncation(B_TRUNCATE_END);
+	fFsNote->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fFsNote->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fEraseNote = new BStringView("eraseNote", B_TRANSLATE("Everything on "
+		"the chosen disk is erased."));
+	fEraseNote->SetFont(&smallFont, B_FONT_SIZE);
+
 	BStringView* bootHeading = make_heading("bootHeading",
 		B_TRANSLATE("Boot & storage"));
 	BStringView* securityHeading = make_heading("securityHeading",
@@ -502,6 +542,8 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		.AddMenuField(fSwapField, 0, 4)
 		.Add(bootStruts[2], 0, 5)
 		.AddTextControl(fSwapSizeField, 0, 6)
+		.AddMenuField(fFsField, 0, 7)
+		.Add(fFsNote, 0, 8, 2)
 		.Add(bootStruts[3], 0, 9)
 		.Add(fNvramCheck, 0, 10, 2)
 		.Add(bootStruts[4], 0, 11)
@@ -517,6 +559,8 @@ InstallerWindow::InstallerWindow(bool setupMode)
 	BTabView* setupTabs = new BTabView("setup", B_WIDTH_FROM_LABEL);
 	setupTabs->SetBorder(B_NO_BORDER);
 	setupTabs->AddTab(accountView);
+	if (fStatelessMode)
+		setupTabs->AddTab(_BuildAppsTab());
 	setupTabs->AddTab(advancedView);
 
 	// Fields fill the box but never shrink below a usable width.
@@ -574,7 +618,8 @@ InstallerWindow::InstallerWindow(bool setupMode)
 			.Add(fTargetSetupButton)
 			.Add(fLaunchDriveSetupButton)
 			.AddGlue()
-		.End();
+		.End()
+		.Add(fEraseNote, 1, 2);
 
 	// Status line until the install starts, then the progress bar.
 	fStatusCard = new BCardLayout();
@@ -612,6 +657,27 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		fWorkerThread->SetInPlace(true);
 	}
 
+	if (!fStatelessMode) {
+		fFsField->Hide();
+		fFsNote->Hide();
+		fEraseNote->Hide();
+	} else {
+		// One disk, laid out for the A/B system: no partition tools, boot
+		// loader or swap choice here, no menu of tools.
+		fMenuBar->Hide();
+		fTargetSetupButton->Hide();
+		fLaunchDriveSetupButton->Hide();
+		fBootloaderField->Hide();
+		fSwapField->Hide();
+		fSwapSizeField->Hide();
+		for (BLayoutItem* item : bootStruts)
+			item->SetVisible(false);
+		fKeepSshCheck->Hide();
+		fNvramCheck->SetEnabled(true);
+		fDestMenuField->SetLabel(B_TRANSLATE("Install on disk:"));
+		SetTitle(B_TRANSLATE("V\\OS Stateless Installer"));
+	}
+
 	_UpdateAdvancedEnabled();
 	_UpdateControls();
 
@@ -641,6 +707,7 @@ InstallerWindow::InstallerWindow(bool setupMode)
 
 InstallerWindow::~InstallerWindow()
 {
+	delete fNetRunner;
 	BDiskDeviceRoster().StopWatching(BMessenger(this));
 	be_roster->StopWatching(BMessenger(this));
 	_SetCopyEngineCancelSemaphore(-1);
@@ -662,9 +729,10 @@ InstallerWindow::MessageReceived(BMessage* message)
 				fDestMenu->FindMarked();
 			if (item != NULL) {
 				fDestMenuField->MenuItem()->SetLabel(item->Label());
-				fWorkerThread->SetInPlace(
-					item->ID() == (partition_id)kInPlacePartitionId);
-				_RebuildBootloaderMenu();
+				fWorkerThread->SetInPlace(!fStatelessMode
+					&& item->ID() == (partition_id)kInPlacePartitionId);
+				if (!fStatelessMode)
+					_RebuildBootloaderMenu();
 				// A plan describes one specific target; picking another
 				// one drops it rather than silently reusing it.
 				if (!fPlanText.IsEmpty()
@@ -800,6 +868,10 @@ InstallerWindow::MessageReceived(BMessage* message)
 				fInstallButton->SetEnabled(false);
 				break;
 			}
+			if (fStatelessMode) {
+				_BeginStatelessInstall(item);
+				break;
+			}
 			bool inPlace = (item->ID() == (partition_id)kInPlacePartitionId);
 
 			InstallSpec spec;
@@ -916,7 +988,11 @@ InstallerWindow::MessageReceived(BMessage* message)
 				&& target->ID() == (partition_id)kInPlacePartitionId;
 			BString text = B_TRANSLATE("Installation completed successfully.");
 			text << "\n\n";
-			if (inPlace) {
+			if (fStatelessMode) {
+				text << B_TRANSLATE("Restart to use the new system. The "
+					"apps you chose are downloaded the first time it starts, "
+					"so it needs a network connection then.");
+			} else if (inPlace) {
 				text << B_TRANSLATE("You can now restart into the installed "
 					"system.");
 			} else if (fBootloaderChoice == "none") {
@@ -960,6 +1036,8 @@ InstallerWindow::MessageReceived(BMessage* message)
 			fLaunchDriveSetupButton->SetEnabled(true);
 			fTargetSetupButton->SetEnabled(true);
 			_UpdateSwapControls();
+			if (fStatelessMode)
+				_SetInstallLocked(false);
 			_UpdateControls();
 
 			BString detail;
@@ -979,6 +1057,25 @@ InstallerWindow::MessageReceived(BMessage* message)
 
 		case kMsgQuit:
 			PostMessage(B_QUIT_REQUESTED);
+			break;
+
+		case MSG_APPS_CHANGED:
+			_UpdateAppsSummary();
+			break;
+
+		case kMsgAppsAll:
+		case kMsgAppsNone:
+			if (fAppsList != NULL && fHasNetwork
+					&& fInstallStatus == kReadyForInstall) {
+				fAppsList->SetAll(message->what == kMsgAppsAll);
+			}
+			break;
+
+		case kMsgNetPoll:
+			_UpdateNetwork();
+			break;
+
+		case kMsgFsChoice:
 			break;
 
 		case B_DEVICE_UPDATE:
@@ -1029,6 +1126,10 @@ InstallerWindow::_ScanPartitions()
 			inPlace->SetMarked(true);
 		}
 		_UpdateControls();
+		return;
+	}
+	if (fStatelessMode) {
+		_ScanDisks();
 		return;
 	}
 	while ((item = fBootloaderMenu->RemoveItem((int32)0)) != NULL)
@@ -1166,7 +1267,8 @@ bool
 InstallerWindow::_ValidateSetup(BString& errorOut)
 {
 	if (fDestMenu->FindMarked() == NULL) {
-		errorOut = B_TRANSLATE("Choose a target volume.");
+		errorOut = fStatelessMode ? B_TRANSLATE("Choose a disk.")
+			: B_TRANSLATE("Choose a target volume.");
 		return false;
 	}
 	const char* user = fUserField->Text();
@@ -1222,7 +1324,7 @@ InstallerWindow::_ValidateSetup(BString& errorOut)
 			return false;
 		}
 	}
-	if (!_SwapSizeOk()) {
+	if (!fStatelessMode && !_SwapSizeOk()) {
 		errorOut = B_TRANSLATE("Enter the swap size as a number of MiB "
 			"greater than 0, or choose another swap option.");
 		return false;
@@ -1979,4 +2081,288 @@ InstallerWindow::_ComposeSummary(const char* targetLabel, bool inPlace)
 
 	summary << "\n" << B_TRANSLATE("This cannot be undone. Continue?");
 	return summary;
+}
+
+
+// --- the stateless, A/B layout ---------------------------------------------
+
+static bool
+has_mounted_partition(BPartition* partition)
+{
+	if (partition->IsMounted())
+		return true;
+	for (int32 i = 0; i < partition->CountChildren(); i++) {
+		BPartition* child = partition->ChildAt(i);
+		if (child != NULL && has_mounted_partition(child))
+			return true;
+	}
+	return false;
+}
+
+
+// Whole disks, not partitions: the stateless install lays out its own.
+void
+InstallerWindow::_ScanDisks()
+{
+	BDiskDeviceRoster roster;
+	BDiskDevice device;
+	PartitionMenuItem* firstGood = NULL;
+	while (roster.GetNextDevice(&device) == B_OK) {
+		BPath path;
+		if (device.GetPath(&path) != B_OK)
+			continue;
+		if (device.IsReadOnly() || device.Size() <= 0)
+			continue;
+		int64 mib = device.Size() / (1024 * 1024);
+		BString label;
+		label.SetToFormat("%s (%s)", path.Path(), mib_label(mib).String());
+		const char* why = NULL;
+		if (has_mounted_partition(&device))
+			why = B_TRANSLATE("in use");
+		else if (mib < kMinDiskMiB)
+			why = B_TRANSLATE("too small");
+		if (why != NULL)
+			label << ", " << why;
+		PartitionMenuItem* item = new PartitionMenuItem(path.Path(),
+			label.String(), label.String(), new BMessage(TARGET_PARTITION),
+			device.ID());
+		item->SetIsValidTarget(why == NULL);
+		item->SetEnabled(why == NULL);
+		fDestMenu->AddItem(item);
+		if (why == NULL && firstGood == NULL)
+			firstGood = item;
+	}
+
+	if (firstGood != NULL) {
+		firstGood->SetMarked(true);
+		fDestMenuField->MenuItem()->SetLabel(firstGood->Label());
+	} else {
+		fDestMenuField->MenuItem()->SetLabel(
+			B_TRANSLATE("No disk available"));
+		fInstallButton->SetEnabled(false);
+	}
+	_UpdateControls();
+}
+
+
+// The scrollable list of recommended apps, prechecked; unchecking is the
+// user's way out of any of them.
+BView*
+InstallerWindow::_BuildAppsTab()
+{
+	BGroupView* view = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	view->SetName(B_TRANSLATE("Apps"));
+	view->GroupLayout()->SetInsets(B_USE_ITEM_SPACING);
+
+	BFont smallFont(be_plain_font);
+	smallFont.SetSize(smallFont.Size() * 0.9f);
+
+	fAppsNote = new BStringView("appsNote", "");
+	fAppsNote->SetFont(&smallFont, B_FONT_SIZE);
+	fAppsNote->SetTruncation(B_TRUNCATE_END);
+	fAppsNote->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fAppsNote->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	fAppsList = new AppsListView("appsList");
+	std::vector<RecommendedApp> apps;
+	bool loaded = load_recommended_apps(apps);
+	for (size_t i = 0; i < apps.size(); i++)
+		fAppsList->AddItem(new AppItem(apps[i],
+			app_checked_by_default(apps[i])));
+	BScrollView* scroll = new BScrollView("appsScroll", fAppsList, 0, false,
+		true, B_FANCY_BORDER);
+	float rows = be_plain_font->Size() * 2.6f * 6;
+	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, rows));
+
+	fAppsAllButton = new BButton("appsAll", B_TRANSLATE("Select all"),
+		new BMessage(kMsgAppsAll));
+	fAppsNoneButton = new BButton("appsNone", B_TRANSLATE("None"),
+		new BMessage(kMsgAppsNone));
+	fAppsTotal = new BStringView("appsTotal", "");
+	fAppsTotal->SetTruncation(B_TRUNCATE_END);
+	fAppsTotal->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fAppsTotal->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	view->AddChild(fAppsNote);
+	view->AddChild(scroll);
+	BGroupView* row = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
+	row->AddChild(fAppsTotal);
+	row->AddChild(fAppsAllButton);
+	row->AddChild(fAppsNoneButton);
+	view->AddChild(row);
+
+	if (!loaded) {
+		fAppsNote->SetText(B_TRANSLATE("The list of apps is missing."));
+		fAppsList->SetItemsEnabled(false);
+	}
+
+	BMessage poll(kMsgNetPoll);
+	fNetRunner = new BMessageRunner(BMessenger(this), &poll, 3000000);
+	// Messages to a window that is not running yet are queued.
+	PostMessage(kMsgNetPoll);
+	return view;
+}
+
+
+// No network: the apps are not offered now (APM installs them later).
+void
+InstallerWindow::_UpdateNetwork()
+{
+	if (fAppsList == NULL || fInstallStatus != kReadyForInstall)
+		return;
+	bool net = has_network();
+	if (fNetworkKnown && net == fHasNetwork)
+		return;
+	fNetworkKnown = true;
+	fHasNetwork = net;
+	fAppsList->SetItemsEnabled(net);
+	fAppsAllButton->SetEnabled(net);
+	fAppsNoneButton->SetEnabled(net);
+	fAppsNote->SetText(net
+		? B_TRANSLATE("These apps are downloaded the first time the new "
+			"system starts.")
+		: B_TRANSLATE("No network connection: no apps are installed now. "
+			"Ablyss Package Manager installs them later."));
+	_UpdateAppsSummary();
+}
+
+
+// The checked rows' ids, one per line of the list, joined by commas.
+BString
+InstallerWindow::_SelectedAppIds(int32* count, int32* mib)
+{
+	BString ids;
+	int32 n = 0;
+	int32 total = 0;
+	if (fAppsList != NULL && fHasNetwork) {
+		for (int32 i = 0; i < fAppsList->CountItems(); i++) {
+			AppItem* item = dynamic_cast<AppItem*>(fAppsList->ItemAt(i));
+			if (item == NULL || !item->Checked())
+				continue;
+			if (n > 0)
+				ids << ",";
+			ids << item->App().id;
+			n++;
+			total += item->App().sizeMB;
+		}
+	}
+	if (count != NULL)
+		*count = n;
+	if (mib != NULL)
+		*mib = total;
+	return n > 0 ? ids : BString("none");
+}
+
+
+void
+InstallerWindow::_UpdateAppsSummary()
+{
+	if (fAppsTotal == NULL)
+		return;
+	int32 n = 0;
+	int32 mib = 0;
+	_SelectedAppIds(&n, &mib);
+	BString text;
+	if (!fHasNetwork)
+		text = B_TRANSLATE("No apps selected.");
+	else
+		text.SetToFormat(B_TRANSLATE("Selected: %d apps, about %d MB to "
+			"download"), (int)n, (int)mib);
+	fAppsTotal->SetText(text.String());
+}
+
+
+void
+InstallerWindow::_SetInstallLocked(bool locked)
+{
+	bool on = !locked;
+	fDestMenuField->SetEnabled(on);
+	fFsField->SetEnabled(on);
+	fNvramCheck->SetEnabled(on);
+	fHostnameField->SetEnabled(on);
+	fFullNameField->SetEnabled(on);
+	fUserField->SetEnabled(on);
+	fPasswordField->SetEnabled(on);
+	fConfirmField->SetEnabled(on);
+	fSudoCheck->SetEnabled(on);
+	fAutologinCheck->SetEnabled(on);
+	fAdvancedCheck->SetEnabled(on);
+	if (locked) {
+		fRootPasswordField->SetEnabled(false);
+		fRootConfirmField->SetEnabled(false);
+		fInstallButton->SetEnabled(false);
+	} else {
+		_UpdateAdvancedEnabled();
+	}
+	if (fAppsList != NULL) {
+		fAppsList->SetItemsEnabled(on && fHasNetwork);
+		fAppsAllButton->SetEnabled(on && fHasNetwork);
+		fAppsNoneButton->SetEnabled(on && fHasNetwork);
+	}
+}
+
+
+void
+InstallerWindow::_BeginStatelessInstall(PartitionMenuItem* item)
+{
+	BDiskDeviceRoster roster;
+	BDiskDevice device;
+	BPartition* partition = NULL;
+	BPath path;
+	if (roster.GetPartitionWithID(item->ID(), &device, &partition) != B_OK
+			|| device.GetPath(&path) != B_OK) {
+		BAlert* alert = new BAlert(B_TRANSLATE("Cannot install"),
+			B_TRANSLATE("The chosen disk is not available any more."),
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->Go();
+		_ScanPartitions();
+		return;
+	}
+
+	int32 appCount = 0;
+	int32 appMiB = 0;
+	BString apps = _SelectedAppIds(&appCount, &appMiB);
+
+	BString prompt;
+	prompt.SetToFormat(B_TRANSLATE("Everything on %s will be erased, and "
+		"V\\OS Stateless is installed on it.\n\n"), path.Path());
+	if (appCount > 0) {
+		BString line;
+		line.SetToFormat(B_TRANSLATE("%d apps (about %d MB) are downloaded "
+			"the first time the new system starts.\n\n"), (int)appCount,
+			(int)appMiB);
+		prompt << line;
+	}
+	prompt << B_TRANSLATE("Install now?");
+	BAlert* alert = new BAlert(B_TRANSLATE("Confirm install"),
+		prompt.String(), B_TRANSLATE("Cancel"),
+		B_TRANSLATE("Erase and install"), NULL, B_WIDTH_AS_USUAL,
+		B_STOP_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	if (alert->Go() != 1)
+		return;
+
+	InstallSpec spec;
+	spec.statelessDisk = path.Path();
+	spec.apps = apps;
+	spec.fs = "xfs";
+	spec.nvram = fNvramCheck->Value() == B_CONTROL_ON;
+
+	BString conf = _ComposeSetupConf();
+	fPasswordField->SetText("");
+	fConfirmField->SetText("");
+	fRootPasswordField->SetText("");
+	fRootConfirmField->SetText("");
+
+	fInstallStatus = kInstalling;
+	fStatusCard->SetVisibleItem((int32)1);
+	_SetInstallLocked(true);
+
+	sem_id cancelSem = create_sem(0, "installer_cancel");
+	_SetCopyEngineCancelSemaphore(cancelSem);
+	fWorkerThread->SetLock(cancelSem);
+	fWorkerThread->SetSetupConf(conf);
+	explicit_bzero(conf.LockBuffer(0), conf.Length());
+	conf.UnlockBuffer(0);
+	fWorkerThread->StartInstall(item->ID(), spec);
 }

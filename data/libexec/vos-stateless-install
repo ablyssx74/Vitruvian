@@ -2,7 +2,7 @@
 # V\OS: lay out a disk for the stateless, A/B system and install the image into slot A.
 #
 #   vos-stateless-install --wipe-disk DISK [--source DIR|FILE.squashfs] [--slot-size 16G]
-#                         [--esp-size 512M] [--setup FILE] [--apps all|none|ID,ID,...|FILE] [--nvram]
+#                         [--esp-size 512M] [--setup FILE] [--apps all|none|ID,ID,...|FILE] [--fs xfs] [--nvram]
 #
 # --setup FILE: account and language settings (key=value lines: username, password, hostname,
 # autologin, language, keymap, sudo_enabled), applied with vos-install-helper --commit-setup.
@@ -11,6 +11,10 @@
 # --apps WHAT: the apps to install at the first start with a network (vos-firstboot-apps does it, with apm). WHAT is
 # "all" (the ones /usr/share/vos/recommended-apps marks to be prechecked; the NVIDIA driver only when an NVIDIA card is
 # found), "none" (the default), a comma-separated list of the ids in that file, or a file with one id in a line.
+#
+# --fs TYPE: the file system of the slots and the data partition. Only xfs for now (ext4 needs more: see the design notes).
+#
+# Progress: lines "vos-progress N% STEP" on stderr, which the Installer shows as its progress bar.
 #
 # Destroys everything on DISK. Layout (GPT):
 #   1 ESP       vfat  VOSESP    boot loader, slot choice (grubenv)
@@ -27,11 +31,12 @@ if [ -z "${VOS_PRIVATE_NS:-}" ] && command -v unshare >/dev/null 2>&1; then
 fi
 
 log() { printf '[vos-stateless-install] %s\n' "$*" >&2; }
+progress() { printf 'vos-progress %s%% %s\n' "$1" "$2" >&2; }
 die() { log "error: $*"; exit 1; }
 _lib=$(dirname "$0")/vos-slot-lib.sh; [ -f "$_lib" ] || _lib=/usr/libexec/vos-slot-lib.sh
 . "$_lib"
 
-DISK=""; SRC=""; SLOT=16G; ESP=512M; WIPE=0; NVRAM=0; SETUP=""; APPS=none
+DISK=""; SRC=""; SLOT=16G; ESP=512M; WIPE=0; NVRAM=0; SETUP=""; APPS=none; FS=xfs
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--wipe-disk) [ $# -ge 2 ] || die "--wipe-disk needs a device"; DISK=$(readlink -f "$2"); WIPE=1; shift 2 ;;
@@ -40,10 +45,12 @@ while [ $# -gt 0 ]; do
 	--esp-size)  [ $# -ge 2 ] || die "--esp-size needs a value"; ESP="$2"; shift 2 ;;
 	--setup)     [ $# -ge 2 ] || die "--setup needs a file"; SETUP="$2"; shift 2 ;;
 	--apps)      [ $# -ge 2 ] || die "--apps needs a value"; APPS="$2"; shift 2 ;;
+	--fs)        [ $# -ge 2 ] || die "--fs needs a type"; FS="$2"; shift 2 ;;
 	--nvram) NVRAM=1; shift ;;
 	*) die "unknown option: $1" ;;
 	esac
 done
+[ "$FS" = xfs ] || die "the file system $FS is not supported yet (xfs only)"
 [ "$WIPE" = 1 ] && [ -n "$DISK" ] || die "usage: vos-stateless-install --wipe-disk DISK [--source DIR|FILE.squashfs]"
 [ "$(id -u)" = 0 ] || die "run as root"
 [ -b "$DISK" ] || die "$DISK is not a block device"
@@ -98,6 +105,7 @@ part() { # device of partition number $1
 	case "$DISK" in *[0-9]) printf '%sp%s' "$DISK" "$1" ;; *) printf '%s%s' "$DISK" "$1" ;; esac
 }
 
+progress 2 partition
 log "partitioning $DISK (ESP $ESP, slots $SLOT)"
 wipefs -a "$DISK" >/dev/null
 sfdisk -q "$DISK" <<XEOF2
@@ -119,9 +127,11 @@ mkfs.xfs -q -f -L vos-a "$P_A"
 mkfs.xfs -q -f -L vos-b "$P_B"
 mkfs.xfs -q -f -L vos-data "$P_DATA"
 
+progress 8 copy
 log "installing the image into slot A from $SRC"
 mount "$P_A" "$T"
 vos_slot_unpack "$SRC" "$T"
+progress 60 initramfs
 log "removing the live session, rebuilding the initramfs"
 vos_slot_prepare "$P_ESP" a
 KVER=$VOS_SLOT_KVER
@@ -129,6 +139,7 @@ CH="chroot $T /usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=no
 
 if [ -n "$SETUP" ]; then
 	[ -f "$SETUP" ] || die "no such file: $SETUP"
+	progress 80 account
 	log "creating the account (first boot is then a normal login)"
 	# the same assembly the initramfs hook does at every boot
 	D=$T/data
@@ -150,6 +161,7 @@ if [ -n "$SETUP" ]; then
 fi
 
 if [ "$APPS" != none ]; then
+	progress 88 configure
 	log "the apps for the first start: $APPS"
 	_list=$(apps_list)
 	D=$T/data
@@ -161,6 +173,7 @@ if [ "$APPS" != none ]; then
 	umount "$D"
 fi
 
+progress 92 bootloader
 log "boot loader on the ESP"
 mount "$P_ESP" "$T/efi"
 _nv="--no-nvram"; [ "$NVRAM" = 1 ] && _nv=""
@@ -177,4 +190,5 @@ mkdir -p "$T/efi/boot/grub" "$T/efi/vos/a" "$T/efi/vos/b"
 vos_write_grub_cfg "$T/efi/boot/grub/grub.cfg"
 umount "$T/efi"
 sync
+progress 100 done
 log "done: $DISK carries ESP, slot A (installed), slot B (empty), data"

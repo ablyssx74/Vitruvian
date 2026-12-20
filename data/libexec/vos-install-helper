@@ -2725,6 +2725,14 @@ if [ "${1:-}" = "configure" ]; then
     exit $?
 fi
 
+# The stateless, A/B layout: the Installer asks for it through this helper (the one program its polkit action covers).
+if [ "${1:-}" = "--stateless-install" ]; then
+    shift
+    _ssi=$(dirname "$0")/vos-stateless-install
+    [ -f "$_ssi" ] || _ssi=/usr/libexec/vos-stateless-install
+    exec sh "$_ssi" "$@"
+fi
+
 MODE="config"
 if [ "${1:-}" = "--commit-setup" ]; then
     MODE="commit-setup"

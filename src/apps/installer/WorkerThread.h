@@ -42,6 +42,12 @@ struct InstallSpec {
 		// Devnode for "partition"; empty means the plan's role=swap volume.
 		BString				swapDevice;
 		int64				swapSizeMiB;
+		// The stateless, A/B layout (vos-stateless-install): the whole disk
+		// to wipe, the apps for the first start ("none", or ids joined by
+		// commas) and the file system. Set statelessDisk to use it.
+		BString				statelessDisk;
+		BString				apps;
+		BString				fs;
 };
 
 

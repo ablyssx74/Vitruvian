@@ -17,6 +17,7 @@
 #include <ScrollView.h>
 #include <SpaceLayoutItem.h>
 
+#include "StatelessApps.h"
 #include "tracker_private.h"
 
 static const uint32 kMsgAgree = 'agre';
@@ -32,24 +33,54 @@ EULAWindow::EULAWindow()
 		B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE | B_AUTO_UPDATE_SIZE_LIMITS)
 {
 	BString infoText;
-	infoText << B_TRANSLATE(
-		"Welcome to the V\\OS Installer.\n\n");
-	infoText << B_TRANSLATE(
-		"V\\OS is beta software. Installing it can result in the loss of "
-		"data, so please back up anything important before you continue.\n\n");
-	infoText << B_TRANSLATE(
-		"1)   Partitioning. Choose \"Guided partitioning\" to let the "
-		"Installer prepare a disk for you, or \"Manual (DriveSetup)\" to "
-		"use DriveSetup directly. Partitions you change or format lose "
-		"their contents.\n\n");
-	infoText << B_TRANSLATE(
-		"2)   Boot loader. The Installer installs GRUB for you and lets "
-		"you choose UEFI, legacy BIOS or both. It does not add other "
-		"operating systems to the boot menu.\n\n");
-	infoText << B_TRANSLATE(
-		"3)   Account. You will create the first user account during the "
-		"installation. The Advanced tab holds swap, boot loader and "
-		"root password options.");
+	if (stateless_install_available()) {
+		infoText << B_TRANSLATE(
+			"Welcome to the V\\OS Stateless Installer.\n\n");
+		infoText << B_TRANSLATE(
+			"V\\OS Stateless is beta software. Installing it erases the disk "
+			"you choose, so please back up anything important before you "
+			"continue.\n\n");
+		infoText << B_TRANSLATE(
+			"1)   Disk. You choose one whole disk. The Installer lays it "
+			"out for the stateless system: a boot partition, two system "
+			"slots (A and B, so an upgrade can be tried and rolled back) and "
+			"one data partition for your files and settings. Everything on "
+			"the disk is erased.\n\n");
+		infoText << B_TRANSLATE(
+			"2)   Boot loader. GRUB is installed on the disk's boot "
+			"partition for UEFI computers. It does not add other operating "
+			"systems to the boot menu.\n\n");
+		infoText << B_TRANSLATE(
+			"3)   Account. You will create the first user account during the "
+			"installation. The Advanced tab holds the file system, the "
+			"root password and a firmware boot entry.\n\n");
+		infoText << B_TRANSLATE(
+			"4)   Apps. The Apps tab lists recommended apps, all checked. "
+			"They are downloaded the first time the new system starts, so "
+			"it needs a network connection then. Uncheck the ones you do "
+			"not want; more can be installed later with the Store, the "
+			"Package Manager or Ablyss Package Manager.");
+	} else {
+		infoText << B_TRANSLATE(
+			"Welcome to the V\\OS Installer.\n\n");
+		infoText << B_TRANSLATE(
+			"V\\OS is beta software. Installing it can result in the loss of "
+			"data, so please back up anything important before you continue.\n\n");
+		infoText << B_TRANSLATE(
+			"1)   Partitioning. Choose \"Guided partitioning\" to let the "
+			"Installer prepare a disk for you, or \"Manual (DriveSetup)\" to "
+			"use DriveSetup directly. Partitions you change or format lose "
+			"their contents.\n\n");
+		infoText << B_TRANSLATE(
+			"2)   Boot loader. The Installer installs GRUB for you and lets "
+			"you choose UEFI, legacy BIOS or both. It does not add other "
+			"operating systems to the boot menu.\n\n");
+		infoText << B_TRANSLATE(
+			"3)   Account. You will create the first user account during the "
+			"installation. The Advanced tab holds swap, boot loader and "
+			"root password options.");
+
+	}
 
 	BTextView* textView = new BTextView("eula", be_plain_font, NULL, B_WILL_DRAW);
 	textView->SetInsets(10, 10, 10, 10);

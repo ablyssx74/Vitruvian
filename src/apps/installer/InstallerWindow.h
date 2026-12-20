@@ -26,6 +26,10 @@ class BStringView;
 class BTextControl;
 class BTextView;
 class WorkerThread;
+class AppsListView;
+class BMessageRunner;
+class PartitionMenuItem;
+class BButton;
 
 
 enum InstallStatus {
@@ -65,6 +69,16 @@ private:
 			int64				_SwapSizeMiB() const;
 			bool				_SwapSizeOk() const;
 
+			// The stateless, A/B layout: whole-disk target, Apps tab.
+			void				_ScanDisks();
+			BView*				_BuildAppsTab();
+			void				_UpdateNetwork();
+			void				_UpdateAppsSummary();
+			BString				_SelectedAppIds(int32* count, int32* mib);
+			void				_BeginStatelessInstall(
+									PartitionMenuItem* item);
+			void				_SetInstallLocked(bool locked);
+
 			BMenu*				fDestMenu;
 			BMenuField*			fDestMenuField;
 
@@ -100,6 +114,7 @@ private:
 			BButton*			fQuitButton;
 
 			bool				fSetupMode;
+			bool				fStatelessMode;
 			InstallStatus		fInstallStatus;
 
 			WorkerThread*		fWorkerThread;
@@ -117,6 +132,19 @@ private:
 			BString				fPlanSwapHint;
 			int64				fPlanSwapHintMiB;
 			int64				fPlanSwapMiB;
+
+			BPopUpMenu*			fFsMenu;
+			BMenuField*			fFsField;
+			BStringView*		fFsNote;
+			BStringView*		fEraseNote;
+			AppsListView*		fAppsList;
+			BStringView*		fAppsNote;
+			BStringView*		fAppsTotal;
+			BButton*			fAppsAllButton;
+			BButton*			fAppsNoneButton;
+			BMessageRunner*		fNetRunner;
+			bool				fHasNetwork;
+			bool				fNetworkKnown;
 };
 
 

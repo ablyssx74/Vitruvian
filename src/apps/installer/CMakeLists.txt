@@ -1,11 +1,13 @@
 Application(Installer
 	SOURCES
+	AppsListView.cpp
 	EULAWindow.cpp
 	InstallerApp.cpp
 	InstallerDefs.cpp
 	InstallerWindow.cpp
 	PartitionMenuItem.cpp
 	ProgressReporter.cpp
+	StatelessApps.cpp
 	TargetSetupWindow.cpp
 	WorkerThread.cpp
 	LIBS tracker shared translation localestub
