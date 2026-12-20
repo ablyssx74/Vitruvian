@@ -6,7 +6,11 @@
 # Each one is installed with apm, which checks every download against GitHub's SHA-256. Progress is in
 # /run/vos/firstboot-apps.status ("installing 3/11 pe") and in the journal (journalctl -u vos-firstboot-apps).
 #
-#   VOS_APPS_FILE, VOS_APM, VOS_APM_ARGS, VOS_APPS_NO_WAIT: for tests (another list, another apm, apm --dry-run, no wait for the network)
+# If the image has no apm, the newest apm package (apm_*_amd64.deb) is fetched from Ablyss Package Manager's releases, its
+# SHA-256 compared with the one GitHub gives, and installed as a bundle.
+#
+#   VOS_APPS_FILE, VOS_APM, VOS_APM_ARGS, VOS_APPS_NO_WAIT, VOS_APM_RELEASES, VOS_APM_DRY: for tests (another list, another apm,
+#   apm --dry-run, no wait for the network, another list of releases (a file or an address), fetch the package but do not install it)
 PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
 LIST=${VOS_APPS_FILE:-/data/firstboot/apps-selected}
 APM=${VOS_APM:-/usr/bin/apm}
@@ -16,7 +20,35 @@ log() { printf 'vos-firstboot-apps: %s\n' "$*"; }
 status() { mkdir -p "$(dirname "$STATUS")"; printf '%s\n' "$*" > "$STATUS"; }
 
 [ -s "$LIST" ] || exit 0
-[ -x "$APM" ] || { log "$APM is missing; the list stays for the next start"; status "waiting: apm is missing"; exit 0; }
+APM_RELEASES=${VOS_APM_RELEASES:-https://api.github.com/repos/ablyssx74/Ablyss_Package_Manager/releases?per_page=10}
+
+# The apm package from the newest release that has one. 0: apm is installed now.
+bootstrap_apm() {
+	command -v python3 >/dev/null 2>&1 || { log "no python3 to read the list of releases"; return 1; }
+	_dir=$(mktemp -d /var/tmp/vos-apm.XXXXXX) || return 1
+	if ! curl -fsSL -m 60 "$APM_RELEASES" -o "$_dir/releases.json"; then log "cannot read the list of releases"; rm -rf "$_dir"; return 1; fi
+	_found=$(python3 - "$_dir/releases.json" <<'PY'
+import json, re, sys
+for release in json.load(open(sys.argv[1])):
+    if release.get("draft"):
+        continue
+    for asset in release.get("assets", []):
+        digest = str(asset.get("digest") or "")
+        if re.fullmatch(r"apm_[0-9][A-Za-z0-9.+~-]*_amd64\.deb", asset["name"]) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            print(asset["browser_download_url"], digest[7:], asset["name"])
+            sys.exit(0)
+sys.exit(1)
+PY
+	) || { log "no release has an apm package"; rm -rf "$_dir"; return 1; }
+	set -- $_found
+	if ! curl -fsSL -m 600 "$1" -o "$_dir/$3"; then log "cannot download $3"; rm -rf "$_dir"; return 1; fi
+	if [ "$(sha256sum "$_dir/$3" | cut -d' ' -f1)" != "$2" ]; then log "$3 does not match its SHA-256; not installed"; rm -rf "$_dir"; return 1; fi
+	if [ -n "${VOS_APM_DRY:-}" ]; then log "would install $3"; rm -rf "$_dir"; return 0; fi
+	log "installing $3"
+	vos-bundle install "$_dir/$3"; _rc=$?
+	rm -rf "$_dir"
+	return $_rc
+}
 
 # the names: no comments, no blank lines, no duplicates
 names=$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' "$LIST" | grep -v '^$' | awk '!seen[$0]++')
@@ -36,6 +68,11 @@ if [ -z "${VOS_APPS_NO_WAIT:-}" ]; then
 		fi
 		sleep 5
 	done
+fi
+
+if [ ! -x "$APM" ]; then
+	status "installing apm"
+	bootstrap_apm && [ -x "$APM" ] || { log "$APM is missing; the list stays for the next start"; status "waiting: apm is missing"; exit 0; }
 fi
 
 failed=""; unknown=""
