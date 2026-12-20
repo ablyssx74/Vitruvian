@@ -1,0 +1,19 @@
+# V\OS Stateless: the apps the installer offers. Read by the installer (its Apps tab) and by vos-stateless-install --apps.
+#
+# id | apm ids (installed in this order; what an app needs comes along by itself) | label | description | download MB | default
+#
+# default: on = prechecked for new users, off = unchecked, nvidia = prechecked only when an NVIDIA card is found.
+# The apm ids are the ones of Ablyss Package Manager's catalog (apm list). Firefox itself (about 90 MB) is
+# downloaded from Mozilla the first time Firefox is started, so it is not in the size.
+firefox-haiway | firefox_haiway | Firefox | Firefox on Wayland, with copy and paste, menus and the desktop's window frame | 2 | on
+hdesktop | hdesktop | hDesktop | A desktop with a dock and themes; it hides the Deskbar | 1 | on
+cricket | cricket | Cricket IRC | An IRC client | 1 | on
+hrecord | hrecord hrecord-stream | hRecord and hRecord Mixer | Screen and sound recorder with a mixer | 1 | on
+wine | wine | Windows programs | The ablyss Wine port for V\OS | 84 | on
+snaketracker | snaketracker snake-icon-themes | SnakeTracker | A file manager with themes and icon themes | 9 | on
+smt | hsmt | SuperMusicThingy | Internet radio of SomaFM stations with visuals | 1 | on
+pe | pe | Pe | A programmer's text editor | 1 | on
+htv | htv | hTV | Live TV | 1 | on
+apm | ablyss_package_manager | Ablyss Package Manager | Current apps that are updated often, for V\OS | 1 | on
+freerdp-gfx | freerdp_gfx | FreeRDP GFX | Remote desktop with hardware graphics | 1 | on
+nvidia | vos_nvidia | NVIDIA driver | The driver for NVIDIA cards (for the kernel that is installed) | 10 | nvidia

@@ -2,11 +2,15 @@
 # V\OS: lay out a disk for the stateless, A/B system and install the image into slot A.
 #
 #   vos-stateless-install --wipe-disk DISK [--source DIR|FILE.squashfs] [--slot-size 16G]
-#                         [--esp-size 512M] [--setup FILE] [--nvram]
+#                         [--esp-size 512M] [--setup FILE] [--apps all|none|ID,ID,...|FILE] [--nvram]
 #
 # --setup FILE: account and language settings (key=value lines: username, password, hostname,
 # autologin, language, keymap, sudo_enabled), applied with vos-install-helper --commit-setup.
 # Without it the first boot shows the welcome/greeter screen with no account.
+#
+# --apps WHAT: the apps to install at the first start with a network (vos-firstboot-apps does it, with apm). WHAT is
+# "all" (the ones /usr/share/vos/recommended-apps marks to be prechecked; the NVIDIA driver only when an NVIDIA card is
+# found), "none" (the default), a comma-separated list of the ids in that file, or a file with one id in a line.
 #
 # Destroys everything on DISK. Layout (GPT):
 #   1 ESP       vfat  VOSESP    boot loader, slot choice (grubenv)
@@ -27,7 +31,7 @@ die() { log "error: $*"; exit 1; }
 _lib=$(dirname "$0")/vos-slot-lib.sh; [ -f "$_lib" ] || _lib=/usr/libexec/vos-slot-lib.sh
 . "$_lib"
 
-DISK=""; SRC=""; SLOT=16G; ESP=512M; WIPE=0; NVRAM=0; SETUP=""
+DISK=""; SRC=""; SLOT=16G; ESP=512M; WIPE=0; NVRAM=0; SETUP=""; APPS=none
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--wipe-disk) [ $# -ge 2 ] || die "--wipe-disk needs a device"; DISK=$(readlink -f "$2"); WIPE=1; shift 2 ;;
@@ -35,6 +39,7 @@ while [ $# -gt 0 ]; do
 	--slot-size) [ $# -ge 2 ] || die "--slot-size needs a value"; SLOT="$2"; shift 2 ;;
 	--esp-size)  [ $# -ge 2 ] || die "--esp-size needs a value"; ESP="$2"; shift 2 ;;
 	--setup)     [ $# -ge 2 ] || die "--setup needs a file"; SETUP="$2"; shift 2 ;;
+	--apps)      [ $# -ge 2 ] || die "--apps needs a value"; APPS="$2"; shift 2 ;;
 	--nvram) NVRAM=1; shift ;;
 	*) die "unknown option: $1" ;;
 	esac
@@ -66,6 +71,28 @@ cleanup() {
 			"$T/proc" "$T/sys" "$T/dev" "$T"; do umount "$m" 2>/dev/null || true; done
 }
 trap cleanup EXIT INT TERM
+
+
+# The apm ids to install for --apps, one in a line (see the header). Reads the list of recommended apps.
+apps_list() {
+	_rec=${VOS_RECOMMENDED:-/usr/share/vos/recommended-apps}
+	[ -f "$_rec" ] || die "there is no list of apps: $_rec"
+	_what=$APPS; _nv=0
+	if [ -f "$_what" ]; then _what=$(sed -e 's/#.*//' "$_what" | tr -s ' \t\n' ',' ); fi
+	for _d in /sys/bus/pci/devices/*; do
+		[ "$(cat "$_d/vendor" 2>/dev/null)" = 0x10de ] || continue
+		case "$(cat "$_d/class" 2>/dev/null)" in 0x03*) _nv=1 ;; esac
+	done
+	awk -F'|' -v what="$_what" -v nv="$_nv" '
+		function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+		/^[ \t]*#/ || NF < 6 { next }
+		{
+			id = trim($1); ids = trim($2); def = trim($6)
+			if (what == "all") pick = (def == "on" || (def == "nvidia" && nv == 1))
+			else pick = index("," what ",", "," id ",") > 0
+			if (pick) { n = split(ids, a, " "); for (i = 1; i <= n; i++) print a[i] }
+		}' "$_rec"
+}
 
 part() { # device of partition number $1
 	case "$DISK" in *[0-9]) printf '%sp%s' "$DISK" "$1" ;; *) printf '%s%s' "$DISK" "$1" ;; esac
@@ -120,6 +147,18 @@ if [ -n "$SETUP" ]; then
 	[ -f "$_helper" ] || _helper=/usr/libexec/vos-install-helper
 	sh "$_helper" --commit-setup "$T" < "$SETUP" || die "account setup failed"
 	for m in "$T/etc" "$T/var" "$T/home" "$T/root" "$T/srv" "$T/usr/local" "$D"; do umount "$m"; done
+fi
+
+if [ "$APPS" != none ]; then
+	log "the apps for the first start: $APPS"
+	_list=$(apps_list)
+	D=$T/data
+	mkdir -p "$D"
+	mount "$P_DATA" "$D"
+	mkdir -p "$D/firstboot"
+	printf '%s\n' "$_list" | grep -v '^$' > "$D/firstboot/apps-selected" || true
+	[ -s "$D/firstboot/apps-selected" ] || rm -f "$D/firstboot/apps-selected"
+	umount "$D"
 fi
 
 log "boot loader on the ESP"

@@ -1,0 +1,14 @@
+[Unit]
+Description=V\OS: install the apps chosen in the installer
+ConditionKernelCommandLine=vos.stateless
+ConditionPathExists=/data/firstboot/apps-selected
+After=network-online.target NetworkManager.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vos-firstboot-apps
+TimeoutStartSec=3600
+
+[Install]
+WantedBy=multi-user.target

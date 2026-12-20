@@ -1,0 +1,72 @@
+#!/bin/sh
+# V\OS: install the apps that were chosen in the installer. It runs once the network is up, as the system is used; an app
+# that could not be had (no network, GitHub down) stays in the list and is tried again at the next start.
+#
+# The list is /data/firstboot/apps-selected: one apm id (or package name) in a line, written by vos-stateless-install --apps.
+# Each one is installed with apm, which checks every download against GitHub's SHA-256. Progress is in
+# /run/vos/firstboot-apps.status ("installing 3/11 pe") and in the journal (journalctl -u vos-firstboot-apps).
+#
+#   VOS_APPS_FILE, VOS_APM, VOS_APM_ARGS, VOS_APPS_NO_WAIT: for tests (another list, another apm, apm --dry-run, no wait for the network)
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
+LIST=${VOS_APPS_FILE:-/data/firstboot/apps-selected}
+APM=${VOS_APM:-/usr/bin/apm}
+STATUS=${VOS_APPS_STATUS:-/run/vos/firstboot-apps.status}
+
+log() { printf 'vos-firstboot-apps: %s\n' "$*"; }
+status() { mkdir -p "$(dirname "$STATUS")"; printf '%s\n' "$*" > "$STATUS"; }
+
+[ -s "$LIST" ] || exit 0
+[ -x "$APM" ] || { log "$APM is missing; the list stays for the next start"; status "waiting: apm is missing"; exit 0; }
+
+# the names: no comments, no blank lines, no duplicates
+names=$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' "$LIST" | grep -v '^$' | awk '!seen[$0]++')
+[ -n "$names" ] || { mv -f "$LIST" "$LIST.done"; exit 0; }
+total=$(printf '%s\n' "$names" | wc -l)
+
+# the network: up to five minutes
+if [ -z "${VOS_APPS_NO_WAIT:-}" ]; then
+	status "waiting for the network"
+	i=0
+	until curl -fsS -m 5 -o /dev/null https://api.github.com/ 2>/dev/null; do
+		i=$((i + 1))
+		if [ "$i" -ge 60 ]; then
+			log "no network; the list stays for the next start"
+			status "waiting: no network"
+			exit 0
+		fi
+		sleep 5
+	done
+fi
+
+failed=""; unknown=""
+n=0
+for name in $names; do
+	n=$((n + 1))
+	status "installing $n/$total $name"
+	log "installing $n/$total $name"
+	try=0
+	while :; do
+		try=$((try + 1))
+		# shellcheck disable=SC2086
+		"$APM" ${VOS_APM_ARGS:-} install "$name" && break
+		rc=$?
+		# 3: not in the catalog for this system; trying again would not help
+		[ "$rc" = 3 ] && { unknown="$unknown $name"; log "$name is not known on this system; dropped"; break; }
+		# (vos-bundle is busy when the user is installing something too: wait and try again)
+		[ "$try" -ge 3 ] && { failed="$failed $name"; log "$name failed"; break; }
+		sleep 20
+	done
+done
+
+if [ -z "$failed" ]; then
+	log "all $total done"
+	status "done"
+	[ -n "${VOS_APM_ARGS:-}" ] || mv -f "$LIST" "$LIST.done"
+else
+	log "not installed:$failed (kept in the list for the next start)"
+	status "waiting: some apps could not be installed"
+	if [ -z "${VOS_APM_ARGS:-}" ]; then
+		for name in $failed; do printf '%s\n' "$name"; done > "$LIST.new" && mv -f "$LIST.new" "$LIST"
+	fi
+fi
+exit 0

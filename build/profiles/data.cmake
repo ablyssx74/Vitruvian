@@ -17,6 +17,7 @@ set(SYSTEMD_SERVICES
   data/systemd/vos-attrs-sync.service
   data/systemd/vos-desktop-sync.service
   data/systemd/vos-boot-good.service
+  data/systemd/vos-firstboot-apps.service
 )
 
 install(FILES data/tmpfiles.d/vos.conf
@@ -80,7 +81,7 @@ install(PROGRAMS data/libexec/vos-stateless-install
   DESTINATION /usr/bin/)
 install(PROGRAMS data/bin/system-help
   DESTINATION /usr/bin/)
-install(PROGRAMS data/libexec/vos-slot-lib.sh data/libexec/vos-boot-good
+install(PROGRAMS data/libexec/vos-slot-lib.sh data/libexec/vos-boot-good data/libexec/vos-firstboot-apps
   DESTINATION /usr/libexec/)
 install(PROGRAMS data/libexec/upgrade-system
   DESTINATION /usr/bin/)
@@ -90,6 +91,10 @@ install(FILES data/etc/vos/upgrade.conf
   DESTINATION /etc/vos/ COMPONENT data)
 install(DIRECTORY DESTINATION /data)
 install(DIRECTORY DESTINATION /efi)
+
+# the apps the installer offers (its Apps tab, vos-stateless-install --apps); vos-firstboot-apps installs them
+install(FILES data/share/vos/recommended-apps
+  DESTINATION /usr/share/vos/ COMPONENT data)
 
 install(FILES data/etc/installer/excludes.list
   DESTINATION /usr/share/vos/installer/ COMPONENT data)
