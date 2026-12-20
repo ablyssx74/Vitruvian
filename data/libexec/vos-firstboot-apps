@@ -75,6 +75,17 @@ if [ ! -x "$APM" ]; then
 	bootstrap_apm && [ -x "$APM" ] || { log "$APM is missing; the list stays for the next start"; status "waiting: apm is missing"; exit 0; }
 fi
 
+# What an app that was just installed asks of the system. hDesktop has a dock, so its first start hides the Deskbar: it looks
+# for this file when it has no settings yet (the user can show the Deskbar again in hDesktop's Config > Themes).
+app_installed() {
+	case "$1" in
+	hdesktop)
+		[ -n "${VOS_APM_ARGS:-}" ] && return 0
+		mkdir -p /etc/vos && : > /etc/vos/hdesktop-hide-deskbar ;;
+	esac
+	return 0
+}
+
 failed=""; unknown=""
 n=0
 for name in $names; do
@@ -85,7 +96,7 @@ for name in $names; do
 	while :; do
 		try=$((try + 1))
 		# shellcheck disable=SC2086
-		"$APM" ${VOS_APM_ARGS:-} install "$name" && break
+		"$APM" ${VOS_APM_ARGS:-} install "$name" && { app_installed "$name"; break; }
 		rc=$?
 		# 3: not in the catalog for this system; trying again would not help
 		[ "$rc" = 3 ] && { unknown="$unknown $name"; log "$name is not known on this system; dropped"; break; }
