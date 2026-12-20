@@ -144,45 +144,45 @@ if [ "$vos_boot" = a ]; then set vos_other=b; else set vos_other=a; fi
 # rcupdate.rcu_expedited=1 shortens RCU grace periods (faster boot, module loads).
 set vos_cmd="ro vos.stateless console=tty0 console=ttyS0,115200 cryptomgr.notests rcupdate.rcu_expedited=1 $vos_extra"
 
-menuentry 'V\OS' {
+menuentry 'V\OS Stateless' {
     search --no-floppy --label --set=root VOSESP
     set vos_bundle_args=
     if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
     linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3 systemd.show_status=false
     initrd /vos/$vos_boot/initrd.img
 }
-menuentry 'V\OS previous version' {
+menuentry 'V\OS Stateless previous version' {
     search --no-floppy --label --set=root VOSESP
     set vos_bundle_args=
     if [ -f /vos/$vos_other/args ]; then source /vos/$vos_other/args; fi
     linux /vos/$vos_other/vmlinuz root=LABEL=vos-$vos_other $vos_cmd $vos_bundle_args quiet splash loglevel=3
     initrd /vos/$vos_other/initrd.img
 }
-menuentry 'V\OS reset settings (/etc back to the defaults)' {
+menuentry 'V\OS Stateless reset settings (/etc back to the defaults)' {
     search --no-floppy --label --set=root VOSESP
     set vos_bundle_args=
     if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
     linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args vos.reset-etc quiet splash loglevel=3
     initrd /vos/$vos_boot/initrd.img
 }
-menuentry 'V\OS (full initramfs: try this if the first entry does not find the disk)' {
+menuentry 'V\OS Stateless (full initramfs: try this if the first entry does not find the disk)' {
     insmod part_gpt
     insmod fat
     search --no-floppy --label VOSESP --set=root
     linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3
     initrd /vos/$vos_boot/initrd.full.img
 }
-menuentry 'V\OS Safe Mode' {
+menuentry 'V\OS Stateless Safe Mode' {
     search --no-floppy --label --set=root VOSESP
     linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd nomodeset acpi=off noapic nosmp ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons
     initrd /vos/$vos_boot/initrd.full.img
 }
-menuentry 'V\OS Debug' {
+menuentry 'V\OS Stateless Debug' {
     search --no-floppy --label --set=root VOSESP
     linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel systemd.show_status=true vitruvian.sshdebug
     initrd /vos/$vos_boot/initrd.full.img
 }
-menuentry 'V\OS Recovery' {
+menuentry 'V\OS Stateless Recovery' {
     search --no-floppy --label --set=root VOSESP
     linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel vitruvian.recovery systemd.unit=rescue.target
     initrd /vos/$vos_boot/initrd.full.img

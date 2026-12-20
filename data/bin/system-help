@@ -35,10 +35,10 @@ How the system is laid out
 
 Boot menu entries
 
-  V\OS                            the current slot
-  V\OS previous version           the other slot (the system before the last upgrade)
-  V\OS reset settings             /etc back to the image's defaults; /home and /var are kept
-  V\OS Safe Mode / Debug / Recovery
+  V\OS Stateless                  the current slot
+  V\OS Stateless previous version the other slot (the system before the last upgrade)
+  V\OS Stateless reset settings   /etc back to the image's defaults; /home and /var are kept
+  V\OS Stateless Safe Mode / Debug / Recovery
 
 Kernel command line options (edit an entry with 'e' in the boot menu)
 
