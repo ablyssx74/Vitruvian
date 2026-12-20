@@ -6,4 +6,6 @@
 for dir in /system/apps /system/preferences /system/demos; do
 	[ -d "$dir" ] && mimeset -apps -f "$dir" >/dev/null 2>&1
 done
+# The Screenshot window starts this one by its signature.
+[ -f /system/bin/screenshot ] && mimeset -apps -f /system/bin/screenshot >/dev/null 2>&1
 exit 0
