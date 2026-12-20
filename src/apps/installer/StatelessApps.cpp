@@ -149,5 +149,6 @@ stateless_install_available()
 	// that has not got the script (the install itself then fails safely).
 	if (getenv("VOS_STATELESS_INSTALLER_TEST") != NULL)
 		return true;
-	return access("/usr/libexec/vos-stateless-install", X_OK) == 0;
+	return access("/usr/bin/vos-stateless-install", X_OK) == 0
+		|| access("/usr/libexec/vos-stateless-install", X_OK) == 0;
 }

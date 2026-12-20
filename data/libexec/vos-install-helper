@@ -2728,7 +2728,9 @@ fi
 # The stateless, A/B layout: the Installer asks for it through this helper (the one program its polkit action covers).
 if [ "${1:-}" = "--stateless-install" ]; then
     shift
-    _ssi=$(dirname "$0")/vos-stateless-install
+    # /usr/bin in the installed image; next to this helper in a source tree
+    _ssi=/usr/bin/vos-stateless-install
+    [ -f "$_ssi" ] || _ssi=$(dirname "$0")/vos-stateless-install
     [ -f "$_ssi" ] || _ssi=/usr/libexec/vos-stateless-install
     exec sh "$_ssi" "$@"
 fi
