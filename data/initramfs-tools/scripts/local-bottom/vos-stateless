@@ -33,7 +33,7 @@ say() { log_begin_msg "vos-stateless: $*"; log_end_msg; }
 mnt=${rootmnt}/data
 [ -d "$mnt" ] || { say "no /data in the image, cannot mount the data partition"; exit 0; }
 
-# find the data partition
+# find the data partition (its file system, xfs or ext4, is detected: the slots have the same one)
 dev=
 case $data in
 LABEL=*) want=/dev/disk/by-label/${data#LABEL=} ;;
@@ -49,7 +49,7 @@ while [ $i -lt 40 ]; do
 done
 
 volatile=0
-if [ -n "$dev" ] && mount -t xfs -o noatime "$dev" "$mnt" 2>/dev/null; then
+if [ -n "$dev" ] && mount -o noatime "$dev" "$mnt" 2>/dev/null; then
 	say "data partition $dev"
 else
 	say "WARNING: no data partition ($data): settings and files are lost at shutdown"

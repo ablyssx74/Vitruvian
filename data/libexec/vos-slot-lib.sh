@@ -43,8 +43,26 @@ vos_write_bundle_args() {
 	printf 'set vos_bundle_args="%s"\n' "${_wa_args# }" > "$1.new" && mv -f "$1.new" "$1"
 }
 
-# vos_slot_format DEV LABEL
-vos_slot_format() { mkfs.xfs -q -f -L "$2" "$1"; }
+# vos_mkfs FS DEV LABEL: the file system of the slots and the data partition (xfs or ext4).
+# ext4 gets 1024-byte inodes, so the small attributes of V\OS programs fit in the inode, and ea_inode, which stores a
+# large attribute value (an icon, Pe's resources) in an inode of its own: without these a program's attributes run out
+# at about 4 KiB ("No space left on device").
+vos_mkfs() {
+	case "$1" in
+	xfs)  mkfs.xfs -q -f -L "$3" "$2" ;;
+	ext4) mkfs.ext4 -q -F -I 1024 -O ea_inode -L "$3" "$2" ;;
+	*)    die "the file system $1 is not supported (xfs or ext4)" ;;
+	esac
+}
+
+# vos_data_fstype: the file system this system's data partition has, which the slots have too (xfs when unknown).
+vos_data_fstype() {
+	_vd=$(blkid -L vos-data 2>/dev/null) && _vf=$(blkid -o value -s TYPE "$_vd" 2>/dev/null)
+	case "${_vf:-}" in ext4) printf ext4 ;; *) printf xfs ;; esac
+}
+
+# vos_slot_format DEV LABEL: the idle slot gets the file system the system was installed with.
+vos_slot_format() { vos_mkfs "$(vos_data_fstype)" "$1" "$2"; }
 
 # vos_slot_umount_chroot: undo the bind mounts vos_slot_prepare made under $T.
 vos_slot_umount_chroot() {
@@ -127,7 +145,7 @@ vos_write_grub_cfg() {
 #   vos_next   set by upgrade-system: try this slot once. GRUB clears it before booting, so
 #              if the new system never calls vos-boot-good the next boot is vos_slot again.
 #   vos_extra  extra kernel arguments (empty normally)
-# Kernels and initrds live on the ESP (/vos/a, /vos/b): GRUB never has to read xfs.
+# Kernels and initrds live on the ESP (/vos/a, /vos/b): GRUB never has to read the slots' file system.
 insmod all_video
 set timeout=3
 set default=0

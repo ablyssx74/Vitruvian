@@ -497,14 +497,13 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		.Add(fAutologinCheck, 0, 16, 2)
 		.AddGlue(0, 17, 2);
 
-	// The file system of the stateless layout; ext4 is listed but not available yet.
+	// The file system of the stateless layout.
 	fFsMenu = new BPopUpMenu("fsChoice");
 	BMenuItem* xfsItem = new BMenuItem(B_TRANSLATE("XFS (recommended)"),
 		new BMessage(kMsgFsChoice));
 	xfsItem->SetMarked(true);
-	BMenuItem* ext4Item = new BMenuItem(
-		B_TRANSLATE("ext4 (not available yet)"), new BMessage(kMsgFsChoice));
-	ext4Item->SetEnabled(false);
+	BMenuItem* ext4Item = new BMenuItem(B_TRANSLATE("ext4"),
+		new BMessage(kMsgFsChoice));
 	fFsMenu->AddItem(xfsItem);
 	fFsMenu->AddItem(ext4Item);
 	fFsField = new BMenuField("fsField", B_TRANSLATE("File system:"),
@@ -1076,7 +1075,16 @@ InstallerWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgFsChoice:
+		{
+			BMenuItem* item = fFsMenu->FindMarked();
+			bool ext4 = item != NULL && fFsMenu->IndexOf(item) == 1;
+			fFsNote->SetText(ext4
+				? B_TRANSLATE("ext4 holds only about a hundred attributes per file; "
+					"programs with many, such as Pe, lose some.")
+				: B_TRANSLATE("XFS keeps the attributes of V\\OS programs "
+					"without a size limit."));
 			break;
+		}
 
 		case B_DEVICE_UPDATE:
 			if (fInstallStatus == kReadyForInstall)
@@ -2345,7 +2353,11 @@ InstallerWindow::_BeginStatelessInstall(PartitionMenuItem* item)
 	InstallSpec spec;
 	spec.statelessDisk = path.Path();
 	spec.apps = apps;
-	spec.fs = "xfs";
+	{
+		BMenuItem* fsItem = fFsMenu->FindMarked();
+		spec.fs = (fsItem != NULL && fFsMenu->IndexOf(fsItem) == 1)
+			? "ext4" : "xfs";
+	}
 	spec.nvram = fNvramCheck->Value() == B_CONTROL_ON;
 
 	BString conf = _ComposeSetupConf();

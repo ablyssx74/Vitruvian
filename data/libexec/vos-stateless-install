@@ -12,15 +12,16 @@
 # "all" (the ones /usr/share/vos/recommended-apps marks to be prechecked; the NVIDIA driver only when an NVIDIA card is
 # found), "none" (the default), a comma-separated list of the ids in that file, or a file with one id in a line.
 #
-# --fs TYPE: the file system of the slots and the data partition. Only xfs for now (ext4 needs more: see the design notes).
+# --fs TYPE: the file system of the slots and the data partition: xfs (the default) or ext4. ext4 is made with 1024-byte
+# inodes and ea_inode (vos_mkfs in vos-slot-lib.sh); an upgrade formats the idle slot like the data partition.
 #
 # Progress: lines "vos-progress N% STEP" on stderr, which the Installer shows as its progress bar.
 #
 # Destroys everything on DISK. Layout (GPT):
 #   1 ESP       vfat  VOSESP    boot loader, slot choice (grubenv)
-#   2 vos-a     xfs   slot A    the image, mounted read-only at boot
-#   3 vos-b     xfs   slot B    empty, the target of the next upgrade
-#   4 vos-data  xfs             /home /var /root /srv /usr/local and the /etc layer
+#   2 vos-a     $FS   slot A    the image, mounted read-only at boot
+#   3 vos-b     $FS   slot B    empty, the target of the next upgrade
+#   4 vos-data  $FS             /home /var /root /srv /usr/local and the /etc layer
 # The initramfs (vos-stateless hook) puts the writable parts together at boot.
 set -eu
 PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
@@ -50,7 +51,7 @@ while [ $# -gt 0 ]; do
 	*) die "unknown option: $1" ;;
 	esac
 done
-[ "$FS" = xfs ] || die "the file system $FS is not supported yet (xfs only)"
+case "$FS" in xfs|ext4) ;; *) die "the file system $FS is not supported (xfs or ext4)" ;; esac
 [ "$WIPE" = 1 ] && [ -n "$DISK" ] || die "usage: vos-stateless-install --wipe-disk DISK [--source DIR|FILE.squashfs]"
 [ "$(id -u)" = 0 ] || die "run as root"
 [ -b "$DISK" ] || die "$DISK is not a block device"
@@ -123,9 +124,9 @@ for p in "$P_ESP" "$P_A" "$P_B" "$P_DATA"; do
 	[ -b "$p" ] || die "partition $p did not appear"
 done
 mkfs.vfat -F 32 -n VOSESP "$P_ESP" >/dev/null
-mkfs.xfs -q -f -L vos-a "$P_A"
-mkfs.xfs -q -f -L vos-b "$P_B"
-mkfs.xfs -q -f -L vos-data "$P_DATA"
+vos_mkfs "$FS" "$P_A" vos-a
+vos_mkfs "$FS" "$P_B" vos-b
+vos_mkfs "$FS" "$P_DATA" vos-data
 
 progress 8 copy
 log "installing the image into slot A from $SRC"
@@ -178,12 +179,12 @@ log "boot loader on the ESP"
 mount "$P_ESP" "$T/efi"
 _nv="--no-nvram"; [ "$NVRAM" = 1 ] && _nv=""
 $CH grub-install --target=x86_64-efi --efi-directory=/efi --boot-directory=/efi/boot --removable $_nv \
-	--modules="part_gpt xfs search search_label normal configfile linux loadenv echo test" >/dev/null 2>&1 \
+	--modules="part_gpt xfs ext2 search search_label normal configfile linux loadenv echo test" >/dev/null 2>&1 \
 	|| die "grub-install failed"
 # a second copy under its own name (EFI/vos/grubx64.efi): boot managers such as rEFInd list that one even when
 # another disk already provides the removable fallback path. Same boot directory, so one grub.cfg serves both.
 $CH grub-install --target=x86_64-efi --efi-directory=/efi --boot-directory=/efi/boot --bootloader-id=vos $_nv \
-	--modules="part_gpt xfs search search_label normal configfile linux loadenv echo test" >/dev/null 2>&1 \
+	--modules="part_gpt xfs ext2 search search_label normal configfile linux loadenv echo test" >/dev/null 2>&1 \
 	|| log "warning: could not add the named boot loader (EFI/vos); the removable one is still there"
 mkdir -p "$T/efi/boot/grub" "$T/efi/vos/a" "$T/efi/vos/b"
 { printf '# GRUB Environment Block\n'; head -c 999 /dev/zero | tr '\0' '#'; } > "$T/efi/boot/grub/grubenv"
