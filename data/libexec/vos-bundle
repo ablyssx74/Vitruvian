@@ -173,7 +173,9 @@ set_program_attrs() {
 		case "$_f" in /system/apps/*|/system/servers/*|/system/preferences/*|/system/add-ons/*|/system/demos/*|/system/bin/*) ;; *) continue ;; esac
 		[ -f "$_f" ] && [ ! -L "$_f" ] && [ -x "$_f" ] || continue
 		[ "$(dd if="$_f" bs=4 count=1 2>/dev/null)" = "$_elf" ] || continue
-		resattr -O -o "$_f" "$_f" >/dev/null 2>&1 || continue
+		# -m: the application metadata only. All resources (Pe: 78 attributes, 43 KB) do not fit the attribute space
+		# of an ext4 inode (about 4 KB), so a full copy fails with ENOSPC and left the program without an icon.
+		resattr -m -O -o "$_f" "$_f" >/dev/null 2>&1 || continue
 		mimeset -f "$_f" >/dev/null 2>&1 || true
 	done < "$1"
 }
