@@ -164,6 +164,19 @@ undo_recipe() {    # $1 = the copy of the recipe kept in the registry; accounts,
 		esac
 	done < "$1"
 }
+# A .deb carries no file attributes, and icons, signatures and supported types are looked up in them. The programs a
+# bundle puts under /system get theirs from their own resources, so no package needs a recipe line (or a postinst
+# vos-bundle cannot read) for this. $1 = the list of the bundle's files.
+set_program_attrs() {
+	_elf=$(printf '\177ELF')
+	while IFS= read -r _f; do
+		case "$_f" in /system/apps/*|/system/servers/*|/system/preferences/*|/system/add-ons/*|/system/demos/*|/system/bin/*) ;; *) continue ;; esac
+		[ -f "$_f" ] && [ ! -L "$_f" ] && [ -x "$_f" ] || continue
+		[ "$(dd if="$_f" bs=4 count=1 2>/dev/null)" = "$_elf" ] || continue
+		resattr -O -o "$_f" "$_f" >/dev/null 2>&1 || continue
+		mimeset -f "$_f" >/dev/null 2>&1 || true
+	done < "$1"
+}
 # kernel arguments of the installed bundles, for the slot that is running (GRUB reads the file)
 refresh_args() {
 	_slot=$(sed -n 's/.*root=LABEL=vos-\([ab]\).*/\1/p' /proc/cmdline | head -1)
@@ -404,6 +417,7 @@ tar -C "$st/payload" -cf - --no-recursion --xattrs -T "$st/tarlist" | tar -C / -
 	|| { rm_bundle_files "$REG/$name"; rm -rf "$REG/$name"; die "copying failed; rolled back"; }
 sync
 run_post "${post:-}"
+set_program_attrs "$st/files"
 if _rf=$(recipe_file "$name"); then cp "$_rf" "$REG/$name/recipe"; log "Setting up $name ..."; apply_recipe "$_rf"; fi
 refresh_args
 [ -n "${VOS_BUNDLE_DEP:-}" ] || rm -rf "$REG/.cache"
