@@ -634,6 +634,41 @@ apply_user_locale()
 }
 
 
+// GTK programs start in the light theme: the X server's settings name a theme (Adwaita-dark) that GTK 3 does not have as a
+// folder, so it falls back to the light one. With a dark panel colour in the user's V\\OS appearance, GTK_THEME makes them dark
+// (Adwaita:dark is built into GTK 3 and 4). It is read when the session starts: a change in Appearance reaches GTK programs at the
+// next login. A GTK_THEME the user has set wins. Runs in a forked child, so the euid switch is safe.
+static void
+apply_gtk_theme()
+{
+	if (getenv("GTK_THEME") != NULL || sUserHome[0] == '\0' || seteuid(sUserUid) != 0)
+		return;
+
+	BMessage settings;
+	char path[PATH_MAX + 48];
+	snprintf(path, sizeof(path), "%s/config/settings/system/app_server/appearance",
+		sUserHome);
+	BFile file(path, B_READ_ONLY);
+	status_t status = file.InitCheck();
+	if (status == B_OK)
+		status = settings.Unflatten(&file);
+	if (seteuid(0) != 0)
+		_exit(126);
+	if (status != B_OK)
+		return;
+
+	// color1 is B_PANEL_BACKGROUND_COLOR, stored as 0xAARRGGBB
+	int32 panel;
+	if (settings.FindInt32("color1", &panel) != B_OK)
+		return;
+	const uint32 red = ((uint32)panel >> 16) & 0xff;
+	const uint32 green = ((uint32)panel >> 8) & 0xff;
+	const uint32 blue = (uint32)panel & 0xff;
+	if ((299 * red + 587 * green + 114 * blue) / 1000 < 128)
+		setenv("GTK_THEME", "Adwaita:dark", 0);
+}
+
+
 // Environment shared by every process the session starts.
 static void
 apply_session_env(const char* name)
@@ -713,6 +748,7 @@ apply_session_env(const char* name)
 	setenv("LOGNAME", sUserName, 1);
 
 	apply_user_locale();
+	apply_gtk_theme();
 }
 
 
