@@ -12,7 +12,7 @@ hrecord | hrecord hrecord-stream | hRecord and hRecord Mixer | Screen and sound 
 wine | wine | Windows programs | The ablyss Wine port for V\OS | 84 | on
 snaketracker | snaketracker snake-icon-themes | SnakeTracker | A file manager with themes and icon themes | 9 | on
 smt | hsmt | SuperMusicThingy | Internet radio of SomaFM stations with visuals | 1 | on
-telegram | telegram_haiway | Telegram | Telegram Desktop for chats and calls; its own program (about 95 MB) is downloaded from Telegram the first time it is started | 1 | off
+telegram | telegram_wine | Telegram | Telegram Desktop for chats and calls, the Windows program run by Wine: Wine is installed with it (84 MB, once) and Telegram itself (about 90 MB) is downloaded the first time it is started | 1 | off
 pe | pe | Pe | A programmer's text editor | 1 | on
 htv | htv | hTV | Live TV | 1 | on
 apm | ablyss_package_manager | Ablyss Package Manager | Current apps that are updated often, for V\OS | 1 | on

@@ -6,8 +6,11 @@ MSG="The NVIDIA driver is installed. Restart the computer to use it (the screen 
 # (the user cannot always read /run/vos, so the job also leaves a marker directly in /run)
 needed() { [ -e /run/vos-restart-for-nvidia ] || [ -e /run/vos/restart-for-nvidia ]; }
 # The job is pending from when it is asked for until it ends. At the very first login the apps chosen in the installer are
-# still being installed and the NVIDIA job (the last of them) has not begun, so "pending" is also: the first-start job runs.
-pending() { [ -e /var/lib/vos/nvidia-pending ] || systemctl is-active --quiet vos-firstboot-apps.service 2>/dev/null; }
+# still being installed and the NVIDIA job (the last of them) has not begun, so "pending" is also: the list of the apps
+# chosen still names it (the list is renamed when the job is through). (Not systemctl is-active: a one-shot service that
+# runs is "activating", which is-active does not count.)
+LIST=${VOS_APPS_FILE:-/data/firstboot/apps-selected}
+pending() { [ -e /var/lib/vos/nvidia-pending ] || grep -qx vos_nvidia "$LIST" 2>/dev/null; }
 if ! needed; then
 	pending || exit 0
 	i=0
