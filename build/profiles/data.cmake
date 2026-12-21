@@ -302,14 +302,13 @@ ImageIncludeFile("data/config/settings/app_server/decorator_settings" "/etc/skel
 ImageIncludeFile("data/config/settings/app_server/dragger" "/etc/skel/config/settings/system/app_server")
 ImageIncludeFile("data/config/settings/app_server/fonts" "/etc/skel/config/settings/system/app_server")
 foreach(_f snaketracker_wallpaper snaketracker_header snaketracker_shell snaketracker_workspaces snaketracker_control_look_set
-		hdesktop_settings IconThemes_active)
+		hdesktop_settings IconThemes_active shortcuts_settings)
 	ImageIncludeFile("data/config/settings/${_f}" "/etc/skel/config/settings")
 endforeach()
 foreach(_f SnakeSettings SnakeWallpaperColor TrackerSettings)
 	ImageIncludeFile("data/config/settings/Tracker/${_f}" "/etc/skel/config/settings/Tracker")
 endforeach()
-# hDesktop has a dock, so its first start hides the Deskbar (hDesktop looks for this file when it has no settings)
-ImageIncludeFile("data/config/settings/hdesktop-hide-deskbar" "/etc/vos")
+# (the Deskbar stays visible: the image carries no /etc/vos/hdesktop-hide-deskbar any more)
 
 install(DIRECTORY DESTINATION /etc/skel/config/settings/ssh
 	DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE COMPONENT data)
