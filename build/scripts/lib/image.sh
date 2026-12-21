@@ -793,6 +793,19 @@ rm -f /etc/initramfs-tools/conf.d/resume
 # password on a target.
 passwd -l root 2>/dev/null || true
 
+# Default apps of file types, as Tracker's File Types stores them (the PREF_APP attribute of the type in the system
+# MIME database; a type without one uses its super type's): Pe opens text, hTV opens audio and video. Only for the
+# apps the image carries, so a system without them keeps MediaPlayer and StyledEdit.
+_pref_app() {
+    [ -d /system/data/mime_db ] && [ -e \"/system/apps/\$2\" ] || return 0
+    _hex=\$(printf 'GISM%s\\0' \"\$3\" | od -An -tx1 | tr -d ' \\n')
+    setfattr -n user.beos.META:PREF_APP -v \"0x\$_hex\" \"/system/data/mime_db/\$1\" || true
+}
+_pref_app text Pe application/x-vnd.beunited.pe
+_pref_app text/plain Pe application/x-vnd.beunited.pe
+_pref_app audio hTV application/x-vnd.hTV
+_pref_app video hTV application/x-vnd.hTV
+
 # openssh-server's postinst enables sshd by default (on Debian 13, via the
 # socket rather than the service); disable both so sshd only runs via
 # vos-sshdebug.service.
