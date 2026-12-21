@@ -3,10 +3,12 @@
 # first start (vos-nvidia-firstboot) when it has not finished yet, up to three hours; does nothing when nothing is pending.
 PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
 MSG="The NVIDIA driver is installed. Restart the computer to use it (the screen runs at a lower resolution until then)."
-if [ ! -e /run/vos/restart-for-nvidia ]; then
+# (the user cannot always read /run/vos, so the job also leaves a marker directly in /run)
+needed() { [ -e /run/vos-restart-for-nvidia ] || [ -e /run/vos/restart-for-nvidia ]; }
+if ! needed; then
 	[ -e /var/lib/vos/nvidia-pending ] || exit 0
 	i=0
-	while [ ! -e /run/vos/restart-for-nvidia ]; do
+	while ! needed; do
 		i=$((i + 1)); [ "$i" -le 360 ] || exit 0
 		[ -e /var/lib/vos/nvidia-pending ] || exit 0
 		sleep 30

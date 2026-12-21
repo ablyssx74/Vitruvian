@@ -71,7 +71,9 @@ vos-bundle install "$bundle" || { log "vos-bundle could not install it"; status 
 rm -rf "$W" "$PENDING"
 [ -n "${VOS_NVIDIA_RUN:-}" ] || rm -f "$run"
 printf '*** The NVIDIA driver was installed: restart to use it\n' > /run/reboot-required
-mkdir -p /run/vos; : > /run/vos/restart-for-nvidia
+mkdir -p /run/vos; chmod 755 /run/vos 2>/dev/null; : > /run/vos/restart-for-nvidia
+# the login-time notice runs as the user: this marker sits directly in /run, readable by everyone, in case /run/vos is not
+: > /run/vos-restart-for-nvidia; chmod 644 /run/vos-restart-for-nvidia 2>/dev/null
 status "NVIDIA: done, restart to use it"
 log "done; a restart loads the driver"
 exit 0
