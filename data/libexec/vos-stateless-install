@@ -179,16 +179,17 @@ log "boot loader on the ESP"
 mount "$P_ESP" "$T/efi"
 _nv="--no-nvram"; [ "$NVRAM" = 1 ] && _nv=""
 $CH grub-install --target=x86_64-efi --efi-directory=/efi --boot-directory=/efi/boot --removable $_nv \
-	--modules="part_gpt xfs ext2 search search_label normal configfile linux loadenv echo test" >/dev/null 2>&1 \
+	--modules="part_gpt xfs ext2 search search_label search_fs_uuid normal configfile linux loadenv echo test" >/dev/null 2>&1 \
 	|| die "grub-install failed"
 # a second copy under its own name (EFI/vos/grubx64.efi): boot managers such as rEFInd list that one even when
 # another disk already provides the removable fallback path. Same boot directory, so one grub.cfg serves both.
 $CH grub-install --target=x86_64-efi --efi-directory=/efi --boot-directory=/efi/boot --bootloader-id=vos $_nv \
-	--modules="part_gpt xfs ext2 search search_label normal configfile linux loadenv echo test" >/dev/null 2>&1 \
+	--modules="part_gpt xfs ext2 search search_label search_fs_uuid normal configfile linux loadenv echo test" >/dev/null 2>&1 \
 	|| log "warning: could not add the named boot loader (EFI/vos); the removable one is still there"
 mkdir -p "$T/efi/boot/grub" "$T/efi/vos/a" "$T/efi/vos/b"
 { printf '# GRUB Environment Block\n'; head -c 999 /dev/zero | tr '\0' '#'; } > "$T/efi/boot/grub/grubenv"
 vos_write_grub_cfg "$T/efi/boot/grub/grub.cfg"
+vos_write_ids "$T/efi/boot/grub/vos-ids.cfg" "$P_ESP" "$P_A" "$P_B" "$P_DATA"
 umount "$T/efi"
 sync
 progress 100 done

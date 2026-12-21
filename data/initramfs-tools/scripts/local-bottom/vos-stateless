@@ -41,9 +41,30 @@ UUID=*)  want=/dev/disk/by-uuid/${data#UUID=} ;;
 PARTUUID=*) want=/dev/disk/by-partuuid/${data#PARTUUID=} ;;
 *)       want=$data ;;
 esac
+# Two V\OS installs in one computer have the same labels. A LABEL is looked up on the disk the system started from
+# first (udev's database says which partition has the label), so the other install's data is never taken.
+same_disk_label() {
+	_src=$(awk -v m="$rootmnt" '$2 == m { print $1 }' /proc/mounts | tail -n1)
+	_n=${_src#/dev/}; [ -e "/sys/class/block/$_n" ] || return 1
+	_d=$(readlink -f "/sys/class/block/$_n")
+	[ -f "$_d/partition" ] && _d=$(dirname "$_d")
+	for _p in "$_d"/*/partition; do
+		[ -f "$_p" ] || continue
+		_pd=$(dirname "$_p"); _mm=$(cat "$_pd/dev" 2>/dev/null) || continue
+		grep -qx "E:ID_FS_LABEL=$1" "/run/udev/data/b$_mm" 2>/dev/null && { echo "/dev/$(basename "$_pd")"; return 0; }
+	done
+	return 1
+}
+
 i=0
 while [ $i -lt 40 ]; do
-	[ -b "$want" ] && { dev=$want; break; }
+	case $data in
+	LABEL=*)
+		_sd=$(same_disk_label "${data#LABEL=}") && [ -b "$_sd" ] && { dev=$_sd; break; }
+		# the udev database does not tell (3 s): whatever carries the label
+		[ $i -ge 6 ] && [ -b "$want" ] && { dev=$want; break; } ;;
+	*)	[ -b "$want" ] && { dev=$want; break; } ;;
+	esac
 	command -v udevadm >/dev/null && udevadm settle --timeout=2 2>/dev/null
 	sleep 0.5; i=$((i + 1))
 done

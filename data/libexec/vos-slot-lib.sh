@@ -55,9 +55,43 @@ vos_mkfs() {
 	esac
 }
 
+# vos_cur_slot: the slot (a or b) this system was started from. GRUB passes vos.slot=; systems installed
+# before that had root=LABEL=vos-X.
+vos_cur_slot() {
+	_cs=$(sed -n 's/.*[ ]vos\.slot=\([ab]\).*/\1/p' /proc/cmdline | head -n1)
+	[ -n "$_cs" ] || _cs=$(sed -n 's/.*root=LABEL=vos-\([ab]\).*/\1/p' /proc/cmdline | head -n1)
+	printf '%s' "$_cs"
+}
+
+# vos_dev_by_label LABEL: the partition with that file system label on the disk this system runs from. Two V\OS
+# installs in one computer have the same labels (vos-a, vos-b, vos-data, VOSESP): the one of this disk is the right
+# one, never the one of the other disk. Without a running slot (the live system) it is the first partition found.
+vos_dev_by_label() {
+	_dl_root=$(findmnt -no SOURCE / 2>/dev/null | head -n1)
+	_dl_disk=
+	case "$_dl_root" in /dev/*) _dl_disk=$(lsblk -no PKNAME "$_dl_root" 2>/dev/null | head -n1) ;; esac
+	if [ -n "$_dl_disk" ]; then
+		for _dl_p in $(lsblk -lnpo NAME "/dev/$_dl_disk" 2>/dev/null | tail -n +2); do
+			[ "$(blkid -s LABEL -o value "$_dl_p" 2>/dev/null)" = "$1" ] && { printf '%s\n' "$_dl_p"; return 0; }
+		done
+	fi
+	blkid -L "$1" 2>/dev/null
+}
+
+# vos_write_ids FILE ESPDEV ADEV BDEV DATADEV: the file system UUIDs of this disk's partitions, as a GRUB script
+# (next to grub.cfg). The boot menu uses them instead of the labels, which two installs in one computer share.
+vos_write_ids() {
+	_wi_u() { blkid -s UUID -o value "$1" 2>/dev/null; }
+	{
+		printf '# V\\OS: the partitions of this disk (written by the installer and by upgrade-system)\n'
+		printf 'set vos_esp_uuid=%s\nset vos_uuid_a=%s\nset vos_uuid_b=%s\nset vos_uuid_data=%s\n' \
+			"$(_wi_u "$2")" "$(_wi_u "$3")" "$(_wi_u "$4")" "$(_wi_u "$5")"
+	} > "$1.new" && mv -f "$1.new" "$1"
+}
+
 # vos_data_fstype: the file system this system's data partition has, which the slots have too (xfs when unknown).
 vos_data_fstype() {
-	_vd=$(blkid -L vos-data 2>/dev/null) && _vf=$(blkid -o value -s TYPE "$_vd" 2>/dev/null)
+	_vd=$(vos_dev_by_label vos-data 2>/dev/null) && _vf=$(blkid -o value -s TYPE "$_vd" 2>/dev/null)
 	case "${_vf:-}" in ext4) printf ext4 ;; *) printf xfs ;; esac
 }
 
@@ -158,51 +192,65 @@ if [ -n "$vos_next" ]; then
     save_env vos_next
 fi
 if [ "$vos_boot" = a ]; then set vos_other=b; else set vos_other=a; fi
+# The partitions of THIS disk by UUID (vos-ids.cfg, next to this file). Labels are only the fallback: two V\OS
+# installs in one computer share them.
+insmod search_fs_uuid
+if [ -f $prefix/vos-ids.cfg ]; then source $prefix/vos-ids.cfg; fi
+set vos_root_a=LABEL=vos-a
+set vos_root_b=LABEL=vos-b
+if [ -n "$vos_uuid_a" ]; then set vos_root_a=UUID=$vos_uuid_a; fi
+if [ -n "$vos_uuid_b" ]; then set vos_root_b=UUID=$vos_uuid_b; fi
+if [ "$vos_boot" = a ]; then set vos_root_boot=$vos_root_a; set vos_root_other=$vos_root_b; else set vos_root_boot=$vos_root_b; set vos_root_other=$vos_root_a; fi
+set vos_data_arg=
+if [ -n "$vos_uuid_data" ]; then set vos_data_arg=vos.data=UUID=$vos_uuid_data; fi
+function vos_esp {
+    if [ -n "$vos_esp_uuid" ]; then search --no-floppy --fs-uuid --set=root $vos_esp_uuid; else search --no-floppy --label --set=root VOSESP; fi
+}
 # Default boot tweaks: cryptomgr.notests skips the kernel crypto self-tests (faster boot),
 # rcupdate.rcu_expedited=1 shortens RCU grace periods (faster boot, module loads).
 set vos_cmd="ro vos.stateless console=tty0 console=ttyS0,115200 cryptomgr.notests rcupdate.rcu_expedited=1 $vos_extra"
 
 menuentry 'V\OS Stateless' {
-    search --no-floppy --label --set=root VOSESP
+    vos_esp
     set vos_bundle_args=
     if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3 systemd.show_status=false
+    linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd $vos_bundle_args quiet splash loglevel=3 systemd.show_status=false
     initrd /vos/$vos_boot/initrd.img
 }
 menuentry 'V\OS Stateless previous version' {
-    search --no-floppy --label --set=root VOSESP
+    vos_esp
     set vos_bundle_args=
     if [ -f /vos/$vos_other/args ]; then source /vos/$vos_other/args; fi
-    linux /vos/$vos_other/vmlinuz root=LABEL=vos-$vos_other $vos_cmd $vos_bundle_args quiet splash loglevel=3
+    linux /vos/$vos_other/vmlinuz root=$vos_root_other vos.slot=$vos_other $vos_data_arg $vos_cmd $vos_bundle_args quiet splash loglevel=3
     initrd /vos/$vos_other/initrd.img
 }
 menuentry 'V\OS Stateless reset settings (/etc back to the defaults)' {
-    search --no-floppy --label --set=root VOSESP
+    vos_esp
     set vos_bundle_args=
     if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args vos.reset-etc quiet splash loglevel=3
+    linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd $vos_bundle_args vos.reset-etc quiet splash loglevel=3
     initrd /vos/$vos_boot/initrd.img
 }
 menuentry 'V\OS Stateless (full initramfs: try this if the first entry does not find the disk)' {
     insmod part_gpt
     insmod fat
-    search --no-floppy --label VOSESP --set=root
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd $vos_bundle_args quiet splash loglevel=3
+    vos_esp
+    linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd $vos_bundle_args quiet splash loglevel=3
     initrd /vos/$vos_boot/initrd.full.img
 }
 menuentry 'V\OS Stateless Safe Mode' {
-    search --no-floppy --label --set=root VOSESP
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd nomodeset acpi=off noapic nosmp ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons
+    vos_esp
+    linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd nomodeset acpi=off noapic nosmp ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons
     initrd /vos/$vos_boot/initrd.full.img
 }
 menuentry 'V\OS Stateless Debug' {
-    search --no-floppy --label --set=root VOSESP
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel systemd.show_status=true vitruvian.sshdebug
+    vos_esp
+    linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd ignore_loglevel systemd.show_status=true vitruvian.sshdebug
     initrd /vos/$vos_boot/initrd.full.img
 }
 menuentry 'V\OS Stateless Recovery' {
-    search --no-floppy --label --set=root VOSESP
-    linux /vos/$vos_boot/vmlinuz root=LABEL=vos-$vos_boot $vos_cmd ignore_loglevel vitruvian.recovery systemd.unit=rescue.target
+    vos_esp
+    linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd ignore_loglevel vitruvian.recovery systemd.unit=rescue.target
     initrd /vos/$vos_boot/initrd.full.img
 }
 XEOF3

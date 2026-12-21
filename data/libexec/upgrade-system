@@ -39,11 +39,14 @@ done
 _lib=$(dirname "$0")/vos-slot-lib.sh; [ -f "$_lib" ] || _lib=/usr/libexec/vos-slot-lib.sh
 . "$_lib"
 
-cur=$(sed -n 's/.*root=LABEL=vos-\([ab]\).*/\1/p' /proc/cmdline | head -1)
+cur=$(vos_cur_slot)
 [ -n "$cur" ] || die "this system was not started from a stateless slot (see system-help)"
 if [ "$cur" = a ]; then other=b; else other=a; fi
-ESPDEV=/dev/disk/by-label/VOSESP
-OTHERDEV=/dev/disk/by-label/vos-$other
+# the partitions of the disk this system runs from (another V\OS install in the computer has the same labels)
+ESPDEV=$(vos_dev_by_label VOSESP)
+OTHERDEV=$(vos_dev_by_label vos-$other)
+CURDEV=$(vos_dev_by_label vos-$cur)
+DATADEV=$(vos_dev_by_label vos-data)
 [ -b "$ESPDEV" ] || die "the boot partition (VOSESP) was not found"
 [ -b "$OTHERDEV" ] || die "the other slot (vos-$other) was not found"
 
@@ -152,6 +155,9 @@ if [ -s "$WORK/grub.cfg.new" ] && grep -q '^menuentry' "$WORK/grub.cfg.new"; the
 	cp "$WORK/grub.cfg.new" "$_g/grub.cfg.tmp" && mv -f "$_g/grub.cfg.tmp" "$_g/grub.cfg" \
 		&& log "Boot menu refreshed from the new image."
 fi
+# the idle slot was formatted again, so it has a new UUID: the boot menu finds the partitions by UUID
+case "$cur" in a) _ida=$CURDEV; _idb=$OTHERDEV ;; *) _ida=$OTHERDEV; _idb=$CURDEV ;; esac
+vos_write_ids "$W/esp/boot/grub/vos-ids.cfg" "$ESPDEV" "$_ida" "$_idb" "$DATADEV" || log "warning: could not write vos-ids.cfg"
 rm -f "$WORK/grub.cfg.new"
 grub-editenv "$ENV" set vos_next="$other"
 sync

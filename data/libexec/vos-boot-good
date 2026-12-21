@@ -4,7 +4,8 @@
 PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
 # own mount namespace: V's mount server grabs a freshly mounted partition, so the umount at the end would fail "busy"
 [ -z "$VOS_BG_NS" ] && command -v unshare >/dev/null 2>&1 && VOS_BG_NS=1 exec unshare -m --propagation private "$0" "$@"
-cur=$(sed -n 's/.*root=LABEL=vos-\([ab]\).*/\1/p' /proc/cmdline | head -1)
+. /usr/libexec/vos-slot-lib.sh
+cur=$(vos_cur_slot)
 [ -n "$cur" ] || exit 0
 
 # the desktop must be up and stay up
@@ -16,7 +17,7 @@ pgrep -x app_server >/dev/null || { echo "vos-boot-good: desktop died, not marki
 
 M=/run/vos-boot-good
 mkdir -p "$M"
-mount LABEL=VOSESP "$M" 2>/dev/null || { echo "vos-boot-good: cannot mount the boot partition"; exit 0; }
+mount "$(vos_dev_by_label VOSESP)" "$M" 2>/dev/null || { echo "vos-boot-good: cannot mount the boot partition"; exit 0; }
 ENV="$M/boot/grub/grubenv"
 good=$(grub-editenv "$ENV" list 2>/dev/null | sed -n 's/^vos_slot=//p')
 if [ "$good" != "$cur" ]; then

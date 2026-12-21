@@ -183,10 +183,10 @@ set_program_attrs() {
 }
 # kernel arguments of the installed bundles, for the slot that is running (GRUB reads the file)
 refresh_args() {
-	_slot=$(sed -n 's/.*root=LABEL=vos-\([ab]\).*/\1/p' /proc/cmdline | head -1)
+	_slot=$(vos_cur_slot)
 	[ -n "$_slot" ] || return 0
 	_m=$(mktemp -d /run/vos-bundle-esp.XXXXXX)
-	if mount LABEL=VOSESP "$_m" 2>/dev/null; then
+	if mount "$(vos_dev_by_label VOSESP)" "$_m" 2>/dev/null; then
 		vos_write_bundle_args "$_m/vos/$_slot/args" "$(uname -r)"
 		umount "$_m"
 	else
