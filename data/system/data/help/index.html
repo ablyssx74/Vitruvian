@@ -52,6 +52,7 @@ footer { margin-top:56px; color:var(--muted); font-size:.9rem; }
   <b>Start</b>
   <a href="#start">Quick start</a>
   <a href="#stateless">How the system is laid out</a>
+  <a href="#data">The data partition and /etc</a>
   <b>Everyday</b>
   <a href="#apps">Apps and bundles</a>
   <a href="#upgrade">Upgrades and rollback</a>
@@ -110,11 +111,53 @@ going back is one boot-menu choice.</p>
 </ul>
 </section>
 
+<section id="data">
+<h2>The data partition and /etc</h2>
+<p>Everything you change lives on the data partition (<code>vos-data</code>, mounted at <code>/data</code>). Most of it you use through the usual places and never see as <code>/data</code>.</p>
+<h3>What is inside /data</h3>
+<table>
+<tr><th>Folder in /data</th><th>You see it as</th><th>Use it?</th></tr>
+<tr><td><code>home</code></td><td><code>/home</code></td><td>Yes: your files, settings and downloads.</td></tr>
+<tr><td><code>var</code></td><td><code>/var</code></td><td>Yes, mostly by programs: logs, caches, service data.</td></tr>
+<tr><td><code>srv</code>, <code>usr-local</code>, <code>root</code></td><td><code>/srv</code>, <code>/usr/local</code>, <code>/root</code></td><td>Yes: your own server files, scripts and tools, and the administrator's home.</td></tr>
+<tr><td><code>etc-layer</code></td><td><code>/etc</code></td><td>Through <code>/etc</code> only (see below).</td></tr>
+<tr><td><code>usr-layer</code>, <code>system-layer</code></td><td><code>/usr</code>, <code>/system</code></td><td>Through <code>vos-bundle</code> only.</td></tr>
+<tr><td><code>bundles</code></td><td>(nothing)</td><td>No: the record of installed apps, kept by <code>vos-bundle</code>.</td></tr>
+<tr><td><code>upgrade</code></td><td>(nothing)</td><td>No: the workspace of <code>upgrade-system</code>.</td></tr>
+</table>
+<p>Do not add, edit or delete files inside the layers, <code>bundles</code> or <code>upgrade</code> by hand. The system keeps its own view of the layers, so a file changed behind its back can stay hidden or visible until the next boot, and the app records can stop matching the files. Use <code>/etc</code>, <code>vos-bundle</code> and <code>upgrade-system</code> instead.</p>
+
+<h3>/etc and /data/etc-layer: what is the difference?</h3>
+<p><code>/etc</code> is what programs and you use. It is the merge of two things:</p>
+<ul>
+<li><strong>Below:</strong> the image's own <code>/etc</code>, read-only, with the defaults it ships.</li>
+<li><strong>Above:</strong> <code>/data/etc-layer/upper</code> on the data partition. It starts empty and holds only what you or the system changed or added (the hostname, user accounts, network and printer settings, and so on).</li>
+</ul>
+<p>Anything you have not touched comes from the image. When you edit or add a file, do it in <code>/etc</code> as on any Linux system (<code>sudo nano /etc/hosts</code>): the system stores it in the layer for you, and it survives reboots and upgrades. Never write into <code>/data/etc-layer/upper</code> directly.</p>
+<h3>Why is /etc writable when /usr is not?</h3>
+<p>Programs and tools must write to <code>/etc</code> to work: creating users, setting the hostname, saving network or printer settings. The writes go to the layer, so the image itself is never changed. That is what makes <code>/etc</code> stateless: delete a file you changed and the image's default is back, and with an empty layer the system still starts. <code>/usr</code> and <code>/system</code> hold programs, not settings, so they stay read-only. Only <code>vos-bundle</code> makes them writable, for the moment it installs or removes an app.</p>
+<ul>
+<li>Delete a file with <code>sudo rm /etc/NAME</code>. If the image has the same file, the system hides it with a marker in the layer. By default these markers are cleared at the next boot, so the image's version returns; the boot option <code>vos.keep-whiteouts</code> keeps your deletions.</li>
+<li>For factory settings of <code>/etc</code>, choose <em>V\OS Stateless reset settings (/etc back to the defaults)</em> in the boot menu. It empties your layer for that boot (the boot option is <code>vos.reset-etc</code>).</li>
+</ul>
+<h3>What is the work folder for?</h3>
+<p>Each layer has a <code>work</code> folder next to <code>upper</code> (<code>/data/etc-layer/work</code>, and the same for <code>usr-layer</code> and <code>system-layer</code>). The overlay needs it for itself: it prepares a change there, such as copying a file up from the image into the layer, and then moves it into place in one step, so a crash cannot leave a half-written file. It must be on the same partition as <code>upper</code> and normally looks empty. Leave it alone.</p>
+
+<h3>Why are /media and /mnt in memory?</h3>
+<p>They only hold mount points for removable volumes. The mount server creates a folder there when a USB stick or another disk appears and removes it when the volume goes. Putting them in memory means they start empty at every boot, nothing stale can be left behind after a crash or a drive pulled out, the read-only image does not have to be written to, and nothing is written to your disk for these short-lived folders.</p>
+<h3>Why do /home and /var stay writable?</h3>
+<p>They are where state is meant to live. The desktop writes to <code>/home</code> all the time, and services, logs and package tools write to <code>/var</code>. Only the system itself (<code>/usr</code>, <code>/system</code>, the image) is read-only.</p>
+
+<h3>Why so many mount points? How does this compare with Clear Linux?</h3>
+<p>Clear Linux gets by with very few mounts: one writable root filesystem for <code>/</code>, <code>/home</code> and <code>/var</code>, plus the boot partition. It updates by replacing changed files in place (<code>swupd</code>, with a signed list of every file and its hash), its apps are sets of files in the same <code>/usr</code>, and its packages read defaults from <code>/usr/share/defaults</code> and treat <code>/etc</code> as an optional override. Rolling back is not atomic.</p>
+<p>V\OS Stateless chose image-based upgrades with two system slots instead: an upgrade is a complete, tested image, and going back is one boot-menu choice. That needs a read-only image, which is why apps sit in layers above it, your data has its own partition, and <code>/etc</code> is an overlay (Debian's packages expect a writable <code>/etc</code> and do not look for defaults in two places). The extra mounts are the price of atomic upgrades and rollback.</p>
+</section>
+
 <section id="apps">
 <h2>Apps and bundles</h2>
 <p>An app on the stateless system is a <strong>bundle</strong>: a Debian package (<code>.deb</code>) or a <code>.vosbundle</code> added to the writable layer. The libraries it needs that the image lacks are fetched and added as bundles of their own.</p>
 <h3>Store and Package Manager</h3>
-<p>These two come with V\OS and handle all the apps that are supported on V\OS. They are the place to start: the apps there are generally free of bugs. On the stateless system they use <code>vos-bundle</code> underneath, so installing and removing works as it does on any V\OS. Apps that are built into the image (Wine, for example) are shown as part of the system image.</p>
+<p>These two come with V\OS and handle all the apps that are supported on V\OS. They are the place to start: the apps there are generally free of bugs. On the stateless system they use <code>vos-bundle</code> underneath, so installing and removing works as it does on any V\OS. Apps that are built into the image are shown as part of the system image.</p>
 <h3>Ablyss Package Manager (APM)</h3>
 <p>A separate package manager for current apps that are updated often. Those apps may contain bugs or experimental features, and they enhance V\OS. APM installs and updates them from their GitHub releases after checking each download, shows what changed, opens them and removes them. It uses <code>vos-bundle</code> underneath too.</p>
 <h3>vos-bundle</h3>
@@ -170,7 +213,7 @@ sudo upgrade-system --rollback   # make the other slot the default</code></pre>
 
 <section id="windows">
 <h2>Windows programs</h2>
-<p>V\OS carries its own Wine (<code>/usr/lib/vos-wine</code>) and <strong>HaiWay</strong>, a Wayland window server written for V\OS. Start a program through <code>vos-wine</code>, not <code>wine</code>:</p>
+<p>V\OS has its own Wine (<code>/usr/lib/vos-wine</code>) and <strong>HaiWay</strong>, a Wayland window server written for V\OS. Wine is not part of the system image: the installer offers it as a recommended app (about 84 MB, selected by default), and you can add it later with Ablyss Package Manager. Once it is installed, start a program through <code>vos-wine</code>, not <code>wine</code>:</p>
 <pre><code>vos-wine setup.exe
 vos-wine winecfg
 vos-wine start /unix /path/to/program.exe</code></pre>
