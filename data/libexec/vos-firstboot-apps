@@ -82,6 +82,12 @@ app_installed() {
 	hdesktop)
 		[ -n "${VOS_APM_ARGS:-}" ] && return 0
 		mkdir -p /etc/vos && : > /etc/vos/hdesktop-hide-deskbar ;;
+	vos_nvidia)
+		# the app is only the setup tool: build and install the driver now (a restart is asked for at login)
+		[ -n "${VOS_APM_ARGS:-}" ] && return 0
+		mkdir -p /var/lib/vos && : > /var/lib/vos/nvidia-pending
+		status "building the NVIDIA driver"
+		/usr/libexec/vos-nvidia-firstboot || log "the NVIDIA driver was not installed; tried again at the next start" ;;
 	esac
 	return 0
 }

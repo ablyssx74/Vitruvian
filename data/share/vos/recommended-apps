@@ -16,4 +16,4 @@ pe | pe | Pe | A programmer's text editor | 1 | on
 htv | htv | hTV | Live TV | 1 | on
 apm | ablyss_package_manager | Ablyss Package Manager | Current apps that are updated often, for V\OS | 1 | on
 freerdp-gfx | freerdp_gfx | FreeRDP GFX | Remote desktop with hardware graphics | 1 | on
-nvidia | vos_nvidia | NVIDIA driver | The driver for NVIDIA cards (for the kernel that is installed) | 10 | nvidia
+nvidia | vos_nvidia | NVIDIA driver | The driver for NVIDIA cards: downloaded (550 MB) and built at the first start, then it asks for a restart | 550 | nvidia

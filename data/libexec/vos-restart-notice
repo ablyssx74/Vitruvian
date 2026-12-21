@@ -1,0 +1,21 @@
+#!/bin/sh
+# V\OS: tell the user that a restart is needed (started at login by UserBootscript). Waits for the NVIDIA driver job of the
+# first start (vos-nvidia-firstboot) when it has not finished yet, up to three hours; does nothing when nothing is pending.
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
+MSG="The NVIDIA driver is installed. Restart the computer to use it (the screen runs at a lower resolution until then)."
+if [ ! -e /run/vos/restart-for-nvidia ]; then
+	[ -e /var/lib/vos/nvidia-pending ] || exit 0
+	i=0
+	while [ ! -e /run/vos/restart-for-nvidia ]; do
+		i=$((i + 1)); [ "$i" -le 360 ] || exit 0
+		[ -e /var/lib/vos/nvidia-pending ] || exit 0
+		sleep 30
+	done
+fi
+[ -x /bin/alert ] || exit 0
+answer=$(alert --info "$MSG" "Later" "Restart now" 2>/dev/null)
+case "$answer" in
+	"Restart now"*) systemctl reboot 2>/dev/null || pkexec systemctl reboot 2>/dev/null || \
+		notify --title "V\\OS" "Could not restart by itself: use the Deskbar menu, Restart." 2>/dev/null ;;
+esac
+exit 0

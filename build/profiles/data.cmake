@@ -18,6 +18,7 @@ set(SYSTEMD_SERVICES
   data/systemd/vos-desktop-sync.service
   data/systemd/vos-boot-good.service
   data/systemd/vos-firstboot-apps.service
+  data/systemd/vos-nvidia-firstboot.service
 )
 
 install(FILES data/tmpfiles.d/vos.conf
@@ -82,7 +83,11 @@ install(PROGRAMS data/libexec/vos-stateless-install
 install(PROGRAMS data/bin/system-help
   DESTINATION /usr/bin/)
 install(PROGRAMS data/libexec/vos-slot-lib.sh data/libexec/vos-boot-good data/libexec/vos-firstboot-apps
+  data/libexec/vos-nvidia-firstboot data/libexec/vos-restart-notice
   DESTINATION /usr/libexec/)
+# builds the NVIDIA driver as a bundle for the running kernel (vos-nvidia-firstboot)
+install(PROGRAMS build/scripts/vos-make-nvidia-bundle.sh
+  DESTINATION /usr/libexec/ RENAME vos-make-nvidia-bundle)
 install(PROGRAMS data/libexec/upgrade-system
   DESTINATION /usr/bin/)
 install(PROGRAMS data/libexec/vos-bundle

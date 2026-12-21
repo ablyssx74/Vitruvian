@@ -1,0 +1,14 @@
+[Unit]
+Description=V\OS: build and install the NVIDIA driver (first start, needs a network)
+ConditionKernelCommandLine=vos.stateless
+ConditionPathExists=/var/lib/vos/nvidia-pending
+After=network-online.target NetworkManager.service vos-firstboot-apps.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vos-nvidia-firstboot
+TimeoutStartSec=7200
+
+[Install]
+WantedBy=multi-user.target

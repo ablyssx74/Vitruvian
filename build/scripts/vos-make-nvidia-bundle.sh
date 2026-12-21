@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the NVIDIA driver as a V\OS bundle (.vosbundle) for ONE kernel, ahead of time.
 #
-#   vos-make-nvidia-bundle.sh --run NVIDIA-Linux-x86_64-VER.run --headers linux-headers-KVER.deb \
+#   vos-make-nvidia-bundle.sh --run NVIDIA-Linux-x86_64-VER.run (--headers linux-headers-KVER.deb | --syssrc /usr/src/linux-headers-KVER) \
 #        --kver KVER --vos-nvidia path/to/vos-nvidia --out DIR [--version VER]
 #
 # Runs in the build environment (needs gcc, make, bash, coreutils, tar, xz; no root). The bundle holds:
@@ -18,11 +18,12 @@
 set -eu
 die() { echo "vos-make-nvidia-bundle: $*" >&2; exit 1; }
 
-run= headers= kver= plan= out= ver=
+run= headers= syssrc= kver= plan= out= ver=
 while [ $# -gt 0 ]; do
 	case $1 in
 	--run) run=$2; shift 2 ;;
 	--headers) headers=$2; shift 2 ;;
+	--syssrc) syssrc=$2; shift 2 ;;
 	--kver) kver=$2; shift 2 ;;
 	--vos-nvidia) plan=$2; shift 2 ;;
 	--out) out=$2; shift 2 ;;
@@ -30,8 +31,8 @@ while [ $# -gt 0 ]; do
 	*) die "unknown option $1" ;;
 	esac
 done
-[ -f "$run" ] && [ -f "$headers" ] && [ -n "$kver" ] && [ -f "$plan" ] && [ -n "$out" ] \
-	|| die "usage: --run FILE --headers DEB --kver KVER --vos-nvidia FILE --out DIR [--version V]"
+[ -f "$run" ] && { [ -f "$headers" ] || [ -d "$syssrc" ]; } && [ -n "$kver" ] && [ -f "$plan" ] && [ -n "$out" ] \
+	|| die "usage: --run FILE (--headers DEB | --syssrc DIR) --kver KVER --vos-nvidia FILE --out DIR [--version V]"
 
 nv=$(sed -n 's/^NV_VER=//p' "$plan" | head -1)
 want=$(sed -n 's/^NV_SHA256=//p' "$plan" | head -1)
@@ -44,10 +45,15 @@ mkdir -p "$w/hdr" "$w/stage" "$out"
 
 echo "unpacking the installer"
 sh "$run" -x --target "$w/ex" > /dev/null
-echo "unpacking the kernel headers"
-dpkg-deb -x "$headers" "$w/hdr"
-sys=$(ls -d "$w/hdr"/usr/src/linux-headers-"$kver" 2> /dev/null | head -1)
-[ -n "$sys" ] || die "no usr/src/linux-headers-$kver in $headers"
+if [ -d "$syssrc" ]; then
+	# the headers of the running system (/usr/src/linux-headers-KVER), as on an installed V\OS
+	sys=$syssrc
+else
+	echo "unpacking the kernel headers"
+	dpkg-deb -x "$headers" "$w/hdr"
+	sys=$(ls -d "$w/hdr"/usr/src/linux-headers-"$kver" 2> /dev/null | head -1)
+	[ -n "$sys" ] || die "no usr/src/linux-headers-$kver in $headers"
+fi
 
 echo "building the modules for $kver"
 make -C "$w/ex/kernel-open" -j"$(nproc)" NV_EXCLUDE_BUILD_MODULES=nvidia-peermem \
@@ -89,9 +95,10 @@ printf 'NVIDIA %s open kernel modules and 64-bit libraries, built for kernel %s.
 here=$(cd "$(dirname "$0")" && pwd)
 pack=$here/../libexec/vos-bundle
 [ -f "$pack" ] || pack=$here/../../data/libexec/vos-bundle
-[ -f "$pack" ] || die "vos-bundle not found (looked in $here/../libexec and ../../data/libexec)"
-f=$out/vos-nvidia-$ver-kernel-$kver.vosbundle
+[ -f "$pack" ] || pack=$(command -v vos-bundle || true)
+[ -n "$pack" ] && [ -f "$pack" ] || die "vos-bundle not found (looked in $here/../libexec and ../../data/libexec)"
+f=$out/vos-nvidia-driver-$ver-kernel-$kver.vosbundle
 REQUIRES_KERNEL=$kver POST="depmod ldconfig" \
 	KERNEL_ARGS="modprobe.blacklist=nouveau nvidia-drm.modeset=1 nvidia-drm.fbdev=1" \
-	sh "$pack" pack "$w/stage" vos-nvidia "$ver" "$f"
+	sh "$pack" pack "$w/stage" vos-nvidia-driver "$ver" "$f"
 echo "done: $f"

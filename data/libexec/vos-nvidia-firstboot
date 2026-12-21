@@ -1,0 +1,77 @@
+#!/bin/sh
+# V\OS: the NVIDIA driver, built at the first start with a network (vos-firstboot-apps runs this after it installed the
+# "NVIDIA Driver Setup" app, vos_nvidia). An NVIDIA card must be present.
+#
+# NVIDIA's installer file (about 550 MB) is downloaded and checked against the SHA-256 that /usr/bin/vos-nvidia was made
+# with, the open kernel modules are built for the running kernel from its headers (/usr/src/linux-headers-KVER), and the
+# result is installed as the bundle vos-nvidia (vos-bundle): modules, libraries, firmware and the boot arguments that
+# switch nouveau off and kernel mode setting on. Nothing is changed when a step fails; the next start tries again.
+# When it worked, /run/reboot-required exists and vos-restart-notice (started at login) asks for a restart: the driver
+# is only used from the next boot.
+#
+#   VOS_NVIDIA_FORCE=1: do not look for a card (tests)   VOS_NVIDIA_RUN: use this installer file (tests, no download)
+#   VOS_NVIDIA_PLAN: file with NV_VER, NV_URL, NV_SHA256 and nv_plan (default /usr/bin/vos-nvidia)
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:/usr/libexec:$PATH"; export PATH
+PLAN=${VOS_NVIDIA_PLAN:-/usr/bin/vos-nvidia}
+STATE=/var/lib/vos
+PENDING=$STATE/nvidia-pending
+CACHE=/var/cache/vos-nvidia
+STATUS=${VOS_NVIDIA_STATUS:-/run/vos/nvidia-firstboot.status}
+KVER=$(uname -r)
+
+log() { printf 'vos-nvidia-firstboot: %s\n' "$*"; }
+status() { mkdir -p "$(dirname "$STATUS")"; printf '%s\n' "$*" > "$STATUS"; }
+
+has_card() {
+	for _d in /sys/bus/pci/devices/*; do
+		[ "$(cat "$_d/vendor" 2>/dev/null)" = 0x10de ] || continue
+		case "$(cat "$_d/class" 2>/dev/null)" in 0x03*) return 0 ;; esac
+	done
+	return 1
+}
+
+[ -n "${VOS_NVIDIA_FORCE:-}" ] || has_card || { log "no NVIDIA card: nothing to do"; rm -f "$PENDING"; exit 0; }
+# done already: the bundle is there (or the driver was set up the old way)
+if ls -d /data/bundles/vos-nvidia-driver >/dev/null 2>&1 && grep -q "^requires_kernel=$KVER\$" /data/bundles/vos-nvidia-driver/info 2>/dev/null; then
+	log "the driver bundle is installed already"; rm -f "$PENDING"; exit 0
+fi
+[ ! -f /etc/vos/nvidia.conf ] || { log "a driver was set up with vos-nvidia: not touching it"; rm -f "$PENDING"; exit 0; }
+[ -f "$PLAN" ] || { log "$PLAN is missing"; exit 1; }
+[ -d "/usr/src/linux-headers-$KVER" ] || { log "no kernel headers for $KVER: cannot build"; status "NVIDIA: no kernel headers"; exit 1; }
+command -v gcc >/dev/null 2>&1 && command -v make >/dev/null 2>&1 || { log "no compiler: cannot build"; status "NVIDIA: no compiler"; exit 1; }
+
+mkdir -p "$STATE"; : > "$PENDING"
+NV_VER=$(sed -n 's/^NV_VER=//p' "$PLAN" | head -1)
+NV_URL=$(sed -n 's/^NV_URL=//p' "$PLAN" | head -1 | sed "s/\$NV_VER/$NV_VER/g")
+NV_SHA256=$(sed -n 's/^NV_SHA256=//p' "$PLAN" | head -1)
+[ -n "$NV_VER" ] && [ -n "$NV_URL" ] && [ -n "$NV_SHA256" ] || { log "cannot read the driver version from $PLAN"; exit 1; }
+
+run=${VOS_NVIDIA_RUN:-$CACHE/NVIDIA-Linux-x86_64-$NV_VER.run}
+if ! { [ -f "$run" ] && [ "$(sha256sum "$run" | cut -d' ' -f1)" = "$NV_SHA256" ]; }; then
+	[ -z "${VOS_NVIDIA_RUN:-}" ] || { log "$run does not match the checksum"; exit 1; }
+	mkdir -p "$CACHE"
+	status "NVIDIA: downloading $NV_VER (550 MB)"
+	log "downloading NVIDIA $NV_VER"
+	curl -fL -C - --retry 3 --connect-timeout 30 -o "$run" "$NV_URL" || { log "the download failed; tried again at the next start"; status "NVIDIA: download failed"; exit 1; }
+	[ "$(sha256sum "$run" | cut -d' ' -f1)" = "$NV_SHA256" ] || { rm -f "$run"; log "the file does not match its checksum; removed"; status "NVIDIA: bad checksum"; exit 1; }
+fi
+
+W=/var/tmp/vos-nvidia-build
+rm -rf "$W"; mkdir -p "$W/out"
+status "NVIDIA: building the driver for $KVER"
+log "building the driver for $KVER"
+TMPDIR=$W vos-make-nvidia-bundle --run "$run" --syssrc "/usr/src/linux-headers-$KVER" --kver "$KVER" --vos-nvidia "$PLAN" \
+	--out "$W/out" > "$W/build.log" 2>&1 || { tail -15 "$W/build.log"; log "the build failed; see $W/build.log"; status "NVIDIA: build failed"; exit 1; }
+bundle=$(ls "$W/out"/*.vosbundle 2>/dev/null | head -1)
+[ -n "$bundle" ] || { log "no bundle was made"; exit 1; }
+
+status "NVIDIA: installing the driver"
+vos-bundle install "$bundle" || { log "vos-bundle could not install it"; status "NVIDIA: install failed"; exit 1; }
+
+rm -rf "$W" "$PENDING"
+[ -n "${VOS_NVIDIA_RUN:-}" ] || rm -f "$run"
+printf '*** The NVIDIA driver was installed: restart to use it\n' > /run/reboot-required
+mkdir -p /run/vos; : > /run/vos/restart-for-nvidia
+status "NVIDIA: done, restart to use it"
+log "done; a restart loads the driver"
+exit 0
