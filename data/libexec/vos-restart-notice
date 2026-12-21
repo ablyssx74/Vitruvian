@@ -5,12 +5,15 @@ PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
 MSG="The NVIDIA driver is installed. Restart the computer to use it (the screen runs at a lower resolution until then)."
 # (the user cannot always read /run/vos, so the job also leaves a marker directly in /run)
 needed() { [ -e /run/vos-restart-for-nvidia ] || [ -e /run/vos/restart-for-nvidia ]; }
+# The job is pending from when it is asked for until it ends. At the very first login the apps chosen in the installer are
+# still being installed and the NVIDIA job (the last of them) has not begun, so "pending" is also: the first-start job runs.
+pending() { [ -e /var/lib/vos/nvidia-pending ] || systemctl is-active --quiet vos-firstboot-apps.service 2>/dev/null; }
 if ! needed; then
-	[ -e /var/lib/vos/nvidia-pending ] || exit 0
+	pending || exit 0
 	i=0
 	while ! needed; do
 		i=$((i + 1)); [ "$i" -le 360 ] || exit 0
-		[ -e /var/lib/vos/nvidia-pending ] || exit 0
+		pending || exit 0
 		sleep 30
 	done
 fi
