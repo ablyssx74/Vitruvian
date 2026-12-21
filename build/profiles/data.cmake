@@ -98,6 +98,8 @@ install(DIRECTORY DESTINATION /data)
 install(DIRECTORY DESTINATION /efi)
 
 # the apps the installer offers (its Apps tab, vos-stateless-install --apps); vos-firstboot-apps installs them
+install(FILES data/share/vos/wallpaper-waves-vos.svg
+  DESTINATION /usr/share/vos/ COMPONENT data)
 install(FILES data/share/vos/recommended-apps
   DESTINATION /usr/share/vos/ COMPONENT data)
 

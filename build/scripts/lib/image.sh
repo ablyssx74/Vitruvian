@@ -833,6 +833,13 @@ _pref_app text/plain Pe application/x-vnd.beunited.pe
 _pref_app audio hTV application/x-vnd.hTV
 _pref_app video hTV application/x-vnd.hTV
 
+# The baked apps' packages copy their resources (icon, signature, file types) to file attributes when they are set up, which
+# needs nexus: not here, so the apps came without icons. vos-attrs-sync.service does it at boot from this list.
+for _a in /system/apps/Pe /system/apps/hTV /system/apps/hdesktop /system/data/hdesktop/hDesktopTrayHelper /system/data/hdesktop/hDesktopUpdateHelper; do
+    if [ -f \"\$_a\" ]; then echo \"\$_a\"; fi
+done > /usr/share/vos/attrs/vos-baked-apps.list
+[ -s /usr/share/vos/attrs/vos-baked-apps.list ] || rm -f /usr/share/vos/attrs/vos-baked-apps.list
+
 # openssh-server's postinst enables sshd by default (on Debian 13, via the
 # socket rather than the service); disable both so sshd only runs via
 # vos-sshdebug.service.

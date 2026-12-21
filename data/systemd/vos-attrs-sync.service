@@ -1,6 +1,8 @@
 [Unit]
 Description=V\OS: apply attributes of packages installed without nexus
-ConditionPathExists=/var/lib/vos/attrs/pending
+# (the list of the baked apps is there from the start: it is applied once, and again if an app loses its attributes)
+ConditionPathExists=|/var/lib/vos/attrs/pending
+ConditionPathExists=|/usr/share/vos/attrs/vos-baked-apps.list
 After=systemd-modules-load.service
 Before=registrar.service
 

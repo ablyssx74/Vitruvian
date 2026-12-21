@@ -75,13 +75,10 @@ if [ ! -x "$APM" ]; then
 	bootstrap_apm && [ -x "$APM" ] || { log "$APM is missing; the list stays for the next start"; status "waiting: apm is missing"; exit 0; }
 fi
 
-# What an app that was just installed asks of the system. hDesktop has a dock, so its first start hides the Deskbar: it looks
-# for this file when it has no settings yet (the user can show the Deskbar again in hDesktop's Config > Themes).
+# What an app that was just installed asks of the system. (hDesktop used to ask for the Deskbar to be hidden here, with
+# /etc/vos/hdesktop-hide-deskbar; the Deskbar now stays, and the user can hide it in hDesktop's Config > Themes.)
 app_installed() {
 	case "$1" in
-	hdesktop)
-		[ -n "${VOS_APM_ARGS:-}" ] && return 0
-		mkdir -p /etc/vos && : > /etc/vos/hdesktop-hide-deskbar ;;
 	vos_nvidia)
 		# the app is only the setup tool: build and install the driver now (a restart is asked for at login)
 		[ -n "${VOS_APM_ARGS:-}" ] && return 0
