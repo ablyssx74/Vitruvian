@@ -253,6 +253,11 @@ rm_bundle_files() {
 	while IFS= read -r f; do
 		if [ -f "$1/replaced" ] && grep -qxF "$f" "$1/replaced"; then
 			case "$f" in /system/*) _u=/data/system-layer/upper${f#/system} ;; /usr/*) _u=/data/usr-layer/upper${f#/usr} ;; *) continue ;; esac
+			# Delete it through the overlay first, so the kernel drops its view of the file even when a program
+			# still has it open or running (deleting only in the layer behind the overlay's back left the old
+			# file visible, and installing again failed with "Cannot open: File exists"). That leaves a whiteout
+			# in the layer, which is then removed too so the image's original shows again.
+			rm -f "$f" 2>/dev/null || true
 			rm -f "$_u" && n=$((n + 1)) || true
 		else
 			rm -f "$f" && n=$((n + 1)) || true
