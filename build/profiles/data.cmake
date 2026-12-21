@@ -193,6 +193,10 @@ install(FILES data/polkit-1/actions/org.vitruvian.overclock.policy
 
 install(PROGRAMS data/libexec/vos-apt-helper
   DESTINATION /usr/libexec/)
+# On the stateless system vos-apt-helper hands the Store's and Package Manager's installs to this, which runs vos-bundle
+# (without it /usr is read-only for apt-get and every install fails).
+install(PROGRAMS data/libexec/vos-bundle-backend
+  DESTINATION /usr/libexec/)
 install(FILES data/polkit-1/actions/org.vitruvian.packagemanager.policy
   DESTINATION /usr/share/polkit-1/actions/ COMPONENT data)
 

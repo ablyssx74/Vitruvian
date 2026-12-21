@@ -15,7 +15,7 @@ smt | hsmt | SuperMusicThingy | Internet radio of SomaFM stations with visuals |
 telegram | telegram_wine | Telegram | Telegram Desktop for chats and calls, the Windows program run by Wine: Wine is installed with it (84 MB, once) and Telegram itself (about 90 MB) is downloaded the first time it is started | 1 | off
 steam | steam_wine | Steam | Steam for Windows, run by Wine: Wine is installed with it. Steam downloads its own update (about 250 MB) the first time it is started, and games need a lot of disk space and a graphics card with a Vulkan driver | 3 | off
 pe | pe | Pe | A programmer's text editor | 1 | on
-htv | htv | hTV | Live TV | 1 | on
+htv | htv | hTV | Audio and video player | 1 | on
 apm | ablyss_package_manager | Ablyss Package Manager | Current apps that are updated often, for V\OS | 1 | on
 freerdp-gfx | freerdp_gfx | FreeRDP GFX | Remote desktop with hardware graphics | 1 | on
 nvidia | vos_nvidia | NVIDIA driver | The driver for NVIDIA cards: downloaded (550 MB) and built at the first start, then it asks for a restart | 550 | nvidia
