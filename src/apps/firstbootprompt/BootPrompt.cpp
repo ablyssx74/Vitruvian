@@ -16,11 +16,24 @@
 #include <kernel/util/KMessage.h>
 #include <LaunchDaemonDefs.h>
 #endif
+#include <Entry.h>
 #include <Roster.h>
 #include <RosterPrivate.h>
 
 
 static int sExitValue;
+
+
+// The live system has no index the roster could find an application by its
+// signature in, so the installer is started from its file.
+static status_t
+LaunchInstaller(int32 argc, char** args)
+{
+	entry_ref ref;
+	if (get_ref_for_path("/system/apps/Installer", &ref) == B_OK)
+		return be_roster->Launch(&ref, argc, args);
+	return be_roster->Launch("application/x-vnd.vos-Installer", argc, args);
+}
 
 
 int
@@ -71,7 +84,7 @@ BootPromptApp::MessageReceived(BMessage* message)
 		}
 		case MSG_RUN_INSTALLER:
 		{
-			be_roster->Launch("application/x-vnd.vos-Installer");
+			LaunchInstaller(0, NULL);
 			sExitValue = 0;
 			PostMessage(B_QUIT_REQUESTED);
 			break;
@@ -81,7 +94,7 @@ BootPromptApp::MessageReceived(BMessage* message)
 			// The installer in account-only mode, converting this root.
 			char* args[] = { (char*)"Installer", (char*)"--setup-account",
 				NULL };
-			be_roster->Launch("application/x-vnd.vos-Installer", 2, args);
+			LaunchInstaller(2, args);
 			sExitValue = 0;
 			PostMessage(B_QUIT_REQUESTED);
 			break;
