@@ -833,6 +833,12 @@ _pref_app text/plain Pe application/x-vnd.beunited.pe
 _pref_app audio hTV application/x-vnd.hTV
 _pref_app video hTV application/x-vnd.hTV
 
+# GSettings (dconf): the session sets XDG_CONFIG_HOME to ~/config/settings, which the programs read their settings from, but
+# dconf-service is started by D-Bus without it and writes ~/.config/dconf/user, so a change made in a program (virt-manager's
+# XML editing, ...) was never read back. One folder for both: the user's settings folder links to the one the service uses.
+mkdir -p /etc/skel/.config/dconf /etc/skel/config/settings
+ln -sfn ../../.config/dconf /etc/skel/config/settings/dconf
+
 # The baked apps' packages copy their resources (icon, signature, file types) to file attributes when they are set up, which
 # needs nexus: not here, so the apps came without icons. vos-attrs-sync.service does it at boot from this list.
 for _a in /system/apps/Pe /system/apps/hTV /system/apps/hdesktop /system/data/hdesktop/hDesktopTrayHelper /system/data/hdesktop/hDesktopUpdateHelper; do
