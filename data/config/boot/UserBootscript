@@ -22,3 +22,4 @@ done
 # To launch certain applications at boot-up, put links to those applications in
 # the above boot launch directory.
 
+[ -x '/system/apps/hdesktop' ] && '/system/apps/hdesktop' >/dev/null 2>&1 &  # hDesktop: Start Automatically
