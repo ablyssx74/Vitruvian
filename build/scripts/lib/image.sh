@@ -102,6 +102,31 @@ print(f"set part {num} type {guid} (entries CRC {crc:#x})")
 PYEOF
 }
 
+# Download the packages listed in build/scripts/baked-debs.list into DIR when they are
+# missing (a checkout has none). Each file is checked against its md5; VOS_NO_BAKED=1 skips this.
+vos_fetch_baked_debs() {
+    _fb_dir="$1"
+    [ "${VOS_NO_BAKED:-0}" = 1 ] && return 0
+    _fb_list="$SCRIPT_DIR/baked-debs.list"
+    [ -f "$_fb_list" ] || return 0
+    while IFS='|' read -r _fb_repo _fb_tag _fb_file _fb_md5; do
+        _fb_repo=$(echo "$_fb_repo" | tr -d ' ')
+        case "$_fb_repo" in ''|'#'*) continue ;; esac
+        _fb_tag=$(echo "$_fb_tag" | tr -d ' '); _fb_file=$(echo "$_fb_file" | tr -d ' '); _fb_md5=$(echo "$_fb_md5" | tr -d ' ')
+        if [ -f "$_fb_dir/$_fb_file" ] && [ "$(md5sum < "$_fb_dir/$_fb_file" | cut -d' ' -f1)" = "$_fb_md5" ]; then
+            continue
+        fi
+        require_cmd curl curl
+        log_info "Fetching baked package $_fb_file..."
+        curl -fsSL -o "$_fb_dir/$_fb_file.part" \
+            "https://github.com/ablyssx74/$_fb_repo/releases/download/$_fb_tag/$_fb_file" \
+            || { rm -f "$_fb_dir/$_fb_file.part"; die "Could not download $_fb_file (set VOS_NO_BAKED=1 to build without baked packages)."; }
+        [ "$(md5sum < "$_fb_dir/$_fb_file.part" | cut -d' ' -f1)" = "$_fb_md5" ] \
+            || { rm -f "$_fb_dir/$_fb_file.part"; die "md5 of $_fb_file does not match baked-debs.list."; }
+        mv "$_fb_dir/$_fb_file.part" "$_fb_dir/$_fb_file"
+    done < "$_fb_list"
+}
+
 # EFI raw image built without loop devices or mounts (works in containers): mke2fs -d for root,
 # mtools for the ESP, sfdisk + dd for the table. UUIDs are generated first so fstab/grub.cfg exist before any fs.
 create_raw() {
@@ -116,6 +141,7 @@ create_raw() {
     _imagekernelversion=$(cat "$_basedir/imagekernelversion.conf" 2>/dev/null \
         || die "imagekernelversion.conf not found. Run setupenv first.")
 
+    vos_fetch_baked_debs "$_basedir"
     _count=$(ls -1 "$_basedir"/*.deb 2>/dev/null | wc -l)
     if [ "$_count" -eq 0 ]; then
         die "No deb files generated! Run cpack inside $_basedir/"
@@ -485,6 +511,7 @@ create_iso() {
         [ "${VOS_SSHDEBUG:-0}" = 1 ] && _sshdebug=1
     fi
 
+    vos_fetch_baked_debs "$_basedir"
     _count=$(ls -1 "$_basedir"/*.deb 2>/dev/null | wc -l)
     if [ "$_count" -eq 0 ]; then
         die "No deb files generated! Run cpack inside $_basedir/"
