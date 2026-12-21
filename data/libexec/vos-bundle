@@ -222,6 +222,11 @@ fetch_deps() {   # $1 = absolute path of the .deb; prints the paths of the depen
 # The Store and Package Manager (and apt) read /var/lib/dpkg/status: a bundle is no dpkg package, so they would not know it
 # was installed. The file is made from the image's package list and the bundles, so it always says what is really there.
 # (An image package that a bundle replaces is listed once, as the bundle.)
+# The Deskbar menu and the app drawer list a program through a launcher in the menu folder, which vos-desktop-sync makes from
+# the .desktop files; dpkg runs it through a trigger, which a bundle does not touch: run it here (the layers are writable in
+# this namespace), so that an app of a bundle shows up in the menus at once, and goes again when it is removed.
+desktop_sync() { [ -x /usr/libexec/vos-desktop-sync ] || return 0; /usr/libexec/vos-desktop-sync >/dev/null 2>&1 || true; }
+
 sync_dpkg_status() {
 	_img=/usr/share/vos/image-dpkg-status; [ -f "$_img" ] || return 0
 	[ -d /var/lib/dpkg ] || return 0
@@ -327,6 +332,7 @@ if [ "$cmd" = remove ]; then
 	autoremove_deps
 	sync_dpkg_status
 	refresh_args
+	desktop_sync
 	exit 0
 fi
 
@@ -462,5 +468,6 @@ if _rf=$(recipe_file "$name"); then cp "$_rf" "$REG/$name/recipe"; log "Setting 
 [ -n "${VOS_BUNDLE_DEP:-}" ] || sync_dpkg_status
 refresh_args
 [ -n "${VOS_BUNDLE_DEP:-}" ] || rm -rf "$REG/.cache"
+[ -n "${VOS_BUNDLE_DEP:-}" ] || desktop_sync
 log "Installed $name $version ($(grep -c . "$st/files") files)."
 [ -z "${depends:-}" ] || [ $nodeps = 0 ] || [ -n "${VOS_BUNDLE_DEP:-}" ] || log "It lists dependencies (not installed, --no-deps): $depends"
