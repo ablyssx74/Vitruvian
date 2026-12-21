@@ -5,17 +5,16 @@
 # default: on = prechecked for new users, off = unchecked, nvidia = prechecked only when an NVIDIA card is found.
 # The apm ids are the ones of Ablyss Package Manager's catalog (apm list). Firefox itself (about 90 MB) is
 # downloaded from Mozilla the first time Firefox is started, so it is not in the size (Telegram likewise).
+#
+# Not listed: the apps that are part of the image (hDesktop, SnakeTracker with its icon themes, Pe, hTV, the window decorators).
+# They are there from the first start, and Ablyss Package Manager updates them later.
 firefox-haiway | firefox_haiway | Firefox | Firefox on Wayland, with copy and paste, menus and the desktop's window frame | 2 | on
-hdesktop | hdesktop | hDesktop | A desktop with a dock and themes | 1 | on
 cricket | cricket | Cricket IRC | An IRC client | 1 | on
 hrecord | hrecord hrecord-stream | hRecord and hRecord Mixer | Screen and sound recorder with a mixer | 1 | on
 wine | wine | Windows programs | The ablyss Wine port for V\OS | 84 | on
-snaketracker | snaketracker snake-icon-themes | SnakeTracker | A file manager with themes and icon themes | 9 | on
 smt | hsmt | SuperMusicThingy | Internet radio of SomaFM stations with visuals | 1 | on
 telegram | telegram_wine | Telegram | Telegram Desktop for chats and calls, the Windows program run by Wine: Wine is installed with it (84 MB, once) and Telegram itself (about 90 MB) is downloaded the first time it is started | 1 | off
 steam | steam_wine | Steam | Steam for Windows, run by Wine: Wine is installed with it. Steam downloads its own update (about 250 MB) the first time it is started, and games need a lot of disk space and a graphics card with a Vulkan driver | 3 | off
-pe | pe | Pe | A programmer's text editor | 1 | on
-htv | htv | hTV | Audio and video player | 1 | on
 apm | ablyss_package_manager | Ablyss Package Manager | Current apps that are updated often, for V\OS | 1 | on
 freerdp-gfx | freerdp_gfx | FreeRDP GFX | Remote desktop with hardware graphics | 1 | on
 nvidia | vos_nvidia | NVIDIA driver | The driver for NVIDIA cards: downloaded (550 MB) and built at the first start, then it asks for a restart | 550 | nvidia
