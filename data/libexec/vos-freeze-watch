@@ -1,8 +1,8 @@
 #!/bin/sh
 # vos-freeze-watch: find out what the desktop programs are doing when the desktop locks up.
 #   vos-freeze-watch --daemon   once a second, one line per program (state, CPU, threads waiting in the kernel);
-#                               a full snapshot when something sits in uninterruptible sleep, and every 5 minutes.
-#                               Logs: /var/log/vos-freeze/watch.log (+ .1), snap-*.txt (the last 12 are kept).
+#                               a full snapshot when something sits in uninterruptible sleep, every 10 s for the first 4 minutes after boot, then every 5 minutes.
+#                               Logs: /var/log/vos-freeze/watch.log (+ .1), snap-*.txt (the last 40 are kept).
 #   vos-freeze-watch --snap     one full snapshot now, printed (works over ssh while the screen is frozen):
 #                               every thread's state and kernel stack, user-space stacks of app_server and
 #                               input_server, GPU state, kernel and desktop log tails. Run as root.
@@ -18,7 +18,7 @@ snap() {
 		echo "--- $n $p: $(ps -o stat=,pcpu=,etimes= -p "$p" | tr -s ' ')"
 		for t in /proc/$p/task/*; do
 			[ -r "$t/stat" ] || continue
-			echo "  tid ${t##*/} $(cat "$t/comm") state=$(sed 's/^.*) //' "$t/stat" | cut -d' ' -f1) wchan=$(cat "$t/wchan" 2>/dev/null)"
+			echo "  tid ${t##*/} $(cat "$t/comm") state=$(sed 's/^.*) //' "$t/stat" | cut -d' ' -f1) wchan=$(cat "$t/wchan" 2>/dev/null)$( [ "$n" = hdesktop ] && echo " syscall=$(cat "$t/syscall" 2>/dev/null | cut -c1-90)")"
 			# the kernel stack only for threads that are not just waiting for a message or an event
 			case $n:$(cat "$t/wchan" 2>/dev/null) in app_server:nexus_port_wait_readable|input_server:nexus_port_wait_readable|*:ep_poll|*:futex_wait*|*:do_poll*|*:do_epoll_wait|*:hrtimer_nanosleep|*:0) ;;
 				app_server:*|input_server:*) sed 's/^/      k: /' "$t/stack" 2>/dev/null | head -10 ;; esac
@@ -40,7 +40,7 @@ case ${1:-} in
 	umask 077; mkdir -p "$LOGDIR"; n=0; bad=0
 	while :; do
 		line="$(date +%T)"; stuck=0
-		for _n in app_server input_server; do
+		for _n in app_server input_server hdesktop Deskbar Tracker; do
 			p=$(pgrep -x "$_n" | head -1); [ -n "$p" ] || { line="$line $_n=none"; continue; }
 			d=$(for t in /proc/$p/task/*; do sed 's/^.*) //' "$t/stat" 2>/dev/null | cut -d' ' -f1; done | sort | uniq -c | tr -s ' \n' ' ')
 			c=$(awk '{print $14+$15}' /proc/$p/stat 2>/dev/null)
@@ -50,9 +50,11 @@ case ${1:-} in
 		echo "$line" >> "$LOGDIR/watch.log"
 		[ "$stuck" = 1 ] && bad=$((bad+1)) || bad=0
 		n=$((n+1))
-		if [ "$bad" = 3 ] || [ $((n % 300)) = 0 ]; then
+		# the first four minutes after boot: a snapshot every 10 s (start-up lag), then only on trouble and every 5 minutes
+		up=$(cut -d. -f1 /proc/uptime)
+		if [ "$bad" = 3 ] || [ $((n % 300)) = 0 ] || { [ "$up" -lt 240 ] && [ $((n % 10)) = 0 ]; }; then
 			snap > "$LOGDIR/snap-$(date +%y%m%d-%H%M%S).txt" 2>&1
-			ls -t "$LOGDIR"/snap-*.txt | sed '1,12d' | xargs -r rm -f
+			ls -t "$LOGDIR"/snap-*.txt | sed '1,40d' | xargs -r rm -f
 		fi
 		if [ "$(stat -c %s "$LOGDIR/watch.log" 2>/dev/null || echo 0)" -gt 5000000 ]; then
 			mv -f "$LOGDIR/watch.log" "$LOGDIR/watch.log.1"
