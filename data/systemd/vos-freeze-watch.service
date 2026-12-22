@@ -1,0 +1,10 @@
+[Unit]
+Description=V\OS freeze watch (records what the desktop servers are doing, for lock-up reports)
+
+[Service]
+ExecStart=/usr/libexec/vos-freeze-watch --daemon
+Nice=10
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

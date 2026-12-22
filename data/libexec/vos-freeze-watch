@@ -1,0 +1,60 @@
+#!/bin/sh
+# vos-freeze-watch: find out what the desktop programs are doing when the desktop locks up.
+#   vos-freeze-watch --daemon   once a second, one line per program (state, CPU, threads waiting in the kernel);
+#                               a full snapshot when something sits in uninterruptible sleep, and every 5 minutes.
+#                               Logs: /var/log/vos-freeze/watch.log (+ .1), snap-*.txt (the last 12 are kept).
+#   vos-freeze-watch --snap     one full snapshot now, printed (works over ssh while the screen is frozen):
+#                               every thread's state and kernel stack, user-space stacks of app_server and
+#                               input_server, GPU state, kernel and desktop log tails. Run as root.
+#   vos-freeze-watch --last     the tail of the log and the newest snapshot.
+LOGDIR=/var/log/vos-freeze
+PROGS="app_server input_server Deskbar Tracker hdesktop vos-polkit-age janus_session"
+
+pids() { for _n in $PROGS; do for _p in $(pgrep -x "$_n"); do echo "$_n $_p"; done; done; }
+
+snap() {
+	echo "=== vos-freeze-watch snapshot $(date '+%F %T') up $(cut -d' ' -f1 /proc/uptime)s load $(cut -d' ' -f1-3 /proc/loadavg)"
+	pids | while read -r n p; do
+		echo "--- $n $p: $(ps -o stat=,pcpu=,etimes= -p "$p" | tr -s ' ')"
+		for t in /proc/$p/task/*; do
+			[ -r "$t/stat" ] || continue
+			echo "  tid ${t##*/} $(cat "$t/comm") state=$(sed 's/^.*) //' "$t/stat" | cut -d' ' -f1) wchan=$(cat "$t/wchan" 2>/dev/null)"
+			# the kernel stack only for threads that are not just waiting for a message or an event
+			case $n:$(cat "$t/wchan" 2>/dev/null) in app_server:nexus_port_wait_readable|input_server:nexus_port_wait_readable|*:ep_poll|*:futex_wait*|*:do_poll*|*:do_epoll_wait|*:hrtimer_nanosleep|*:0) ;;
+				app_server:*|input_server:*) sed 's/^/      k: /' "$t/stack" 2>/dev/null | head -10 ;; esac
+		done
+		case $n in app_server|input_server) echo "  user-space stacks:"; eu-stack -p "$p" 2>&1 | head -150 ;; esac
+	done
+	echo "--- gpu"; nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,clocks.gr,power.draw,pstate --format=csv 2>&1 | head -3
+	echo "--- kernel (last 25)"; journalctl -k -n 25 --no-pager 2>&1 | cut -c1-220
+	echo "--- desktop log (last 40)"; journalctl -b -n 40 --no-pager -g 'janus|app_server|input_server|Deskbar|Tracker|nvrm|Xid' 2>&1 | grep -v nexus_vref | cut -c1-220
+}
+
+case ${1:-} in
+--snap) snap ;;
+--last) tail -n 30 "$LOGDIR/watch.log" 2>/dev/null; f=$(ls -t "$LOGDIR"/snap-*.txt 2>/dev/null | head -1); [ -z "$f" ] || { echo "== $f"; cat "$f"; } ;;
+--daemon)
+	umask 077; mkdir -p "$LOGDIR"; n=0; bad=0
+	while :; do
+		line="$(date +%T)"; stuck=0
+		for _n in app_server input_server; do
+			p=$(pgrep -x "$_n" | head -1); [ -n "$p" ] || { line="$line $_n=none"; continue; }
+			d=$(for t in /proc/$p/task/*; do sed 's/^.*) //' "$t/stat" 2>/dev/null | cut -d' ' -f1; done | sort | uniq -c | tr -s ' \n' ' ')
+			c=$(awk '{print $14+$15}' /proc/$p/stat 2>/dev/null)
+			line="$line $_n=$p[$d] cpu=$c"
+			case $d in *D*) stuck=1 ;; esac
+		done
+		echo "$line" >> "$LOGDIR/watch.log"
+		[ "$stuck" = 1 ] && bad=$((bad+1)) || bad=0
+		n=$((n+1))
+		if [ "$bad" = 3 ] || [ $((n % 300)) = 0 ]; then
+			snap > "$LOGDIR/snap-$(date +%y%m%d-%H%M%S).txt" 2>&1
+			ls -t "$LOGDIR"/snap-*.txt | sed '1,12d' | xargs -r rm -f
+		fi
+		if [ "$(stat -c %s "$LOGDIR/watch.log" 2>/dev/null || echo 0)" -gt 5000000 ]; then
+			mv -f "$LOGDIR/watch.log" "$LOGDIR/watch.log.1"
+		fi
+		sleep 1
+	done ;;
+*) sed -n '2,12p' "$0"; exit 1 ;;
+esac

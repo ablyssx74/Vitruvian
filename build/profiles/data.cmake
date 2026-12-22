@@ -19,6 +19,7 @@ set(SYSTEMD_SERVICES
   data/systemd/vos-boot-good.service
   data/systemd/vos-firstboot-apps.service
   data/systemd/vos-nvidia-firstboot.service
+  data/systemd/vos-freeze-watch.service
 )
 
 install(FILES data/tmpfiles.d/vos.conf
@@ -186,6 +187,8 @@ install(FILES data/polkit-1/actions/org.vitruvian.hardware.policy
 
 # Overclock helpers: pkexec target for the Hardware preflet plus the
 # boot-time applier with its shared functions.
+install(PROGRAMS data/libexec/vos-freeze-watch
+  DESTINATION /usr/libexec/)
 install(PROGRAMS data/libexec/vos-set-overclock
   DESTINATION /usr/libexec/)
 install(PROGRAMS data/libexec/vos-overclock-apply
