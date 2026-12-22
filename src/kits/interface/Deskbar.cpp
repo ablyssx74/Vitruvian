@@ -14,6 +14,8 @@
 
 #include <string.h>
 
+#include <OS.h>
+
 #include <Messenger.h>
 #include <Message.h>
 #include <View.h>
@@ -34,9 +36,25 @@
 // should work with all versions of Tracker available for Haiku.
 
 
+// The Deskbar can be busy answering Tracker's own question (its wallpaper panel asks Tracker for the pixels behind it)
+// while Tracker, placing the icons of the desktop, asks the Deskbar for its frame once for each icon: each waits for the
+// other until the Deskbar's own time limit runs out, icon after icon, and a fresh desktop stood still for minutes.
+// So the question has a time limit, and after a miss the last answer is given for a few seconds instead of asking again.
+static bigtime_t sDeskbarFrameSlowUntil = 0;
+static BRect sDeskbarFrame;
+static bool sHaveDeskbarFrame = false;
+
+
 status_t
 get_deskbar_frame(BRect* frame)
 {
+	if (system_time() < sDeskbarFrameSlowUntil) {
+		if (!sHaveDeskbarFrame)
+			return B_TIMED_OUT;
+		*frame = sDeskbarFrame;
+		return B_OK;
+	}
+
 	BMessenger deskbar(kDeskbarSignature);
 
 	status_t result;
@@ -46,9 +64,20 @@ get_deskbar_frame(BRect* frame)
 	request.AddSpecifier("Window", (int32)0);
 
 	BMessage reply;
-	result = deskbar.SendMessage(&request, &reply);
+	result = deskbar.SendMessage(&request, &reply, 300000, 300000);
 	if (result == B_OK)
 		result = reply.FindRect("result", frame);
+
+	if (result == B_OK) {
+		sDeskbarFrame = *frame;
+		sHaveDeskbarFrame = true;
+	} else if (result == B_TIMED_OUT || result == B_WOULD_BLOCK) {
+		sDeskbarFrameSlowUntil = system_time() + 3000000;
+		if (sHaveDeskbarFrame) {
+			*frame = sDeskbarFrame;
+			return B_OK;
+		}
+	}
 
 	return result;
 }
