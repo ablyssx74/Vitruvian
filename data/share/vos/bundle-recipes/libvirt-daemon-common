@@ -3,3 +3,4 @@ group libvirt
 dir 0711 root:root /var/lib/libvirt/images
 dir 0711 root:root /var/lib/libvirt/boot
 dir 0711 root:root /var/cache/libvirt
+members libvirt sudo

@@ -1,0 +1,4 @@
+# Apps that need more than their Debian dependencies: "NAME: package package ...". vos-bundle installs these after NAME.
+# virt-manager is only a window; the libvirt daemon (with QEMU, the drivers it loads and the default network) is what runs
+# the machines, and Debian lists those as recommendations.
+virt-manager: libvirt-daemon libvirt-daemon-driver-qemu libvirt-daemon-driver-network libvirt-daemon-driver-storage libvirt-daemon-driver-nodedev libvirt-daemon-driver-secret libvirt-daemon-config-network libvirt-clients qemu-system-x86 qemu-utils ovmf

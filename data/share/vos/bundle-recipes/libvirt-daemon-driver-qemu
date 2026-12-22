@@ -3,3 +3,4 @@ group libvirt-qemu 64055
 user libvirt-qemu 64055 kvm /var/lib/libvirt
 dir 0711 root:root /var/cache/libvirt/qemu
 dir 0750 libvirt-qemu:libvirt-qemu /var/lib/libvirt/qemu
+members kvm sudo

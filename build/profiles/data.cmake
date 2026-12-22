@@ -23,6 +23,8 @@ set(SYSTEMD_SERVICES
 
 install(FILES data/tmpfiles.d/vos.conf
   DESTINATION /usr/lib/tmpfiles.d/ COMPONENT data)
+install(FILES data/tmpfiles.d/vos-governor.conf
+  DESTINATION /usr/lib/tmpfiles.d/ COMPONENT data)
 
 # Game input: uinput for Steam Input's virtual devices, hidraw ACLs
 # for controllers. uaccess, never a shared group.
@@ -133,6 +135,8 @@ install(PROGRAMS data/libexec/vos-admin-helper
 install(PROGRAMS data/libexec/vos-user-helper
   DESTINATION /usr/libexec/)
 install(DIRECTORY data/share/vos/bundle-recipes
+  DESTINATION /usr/share/vos/ COMPONENT data)
+install(FILES data/share/vos/bundle-companions
   DESTINATION /usr/share/vos/ COMPONENT data)
 install(FILES data/share/vos/user-default-groups
   DESTINATION /usr/share/vos/ COMPONENT data)

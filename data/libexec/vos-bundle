@@ -127,6 +127,7 @@ run_post() {
 #   resattr FILE...             the resources of each file become its attributes
 #   mimetypes SRCDIR DESTDIR    each SRCDIR/NAME.rsrc becomes the MIME database entry DESTDIR/NAME
 #   gschema FILE                add a GSettings schema (compiled into /usr/local/share/glib-2.0/schemas)
+#   members GROUP FROMGROUP     every member of FROMGROUP (the administrators, say) joins GROUP (kept when the bundle is removed)
 #   enable UNIT...  start UNIT...   systemd units (stopped and disabled again when the bundle is removed)
 RECIPE_DIRS="$(dirname "$0")/../share/vos/bundle-recipes /usr/local/share/vos/bundle-recipes /usr/share/vos/bundle-recipes"
 recipe_file() { for _r in $RECIPE_DIRS; do [ -f "$_r/$1" ] && { printf '%s\n' "$_r/$1"; return 0; }; done; return 1; }
@@ -138,6 +139,8 @@ apply_recipe() {   # $1 = recipe file
 		group) getent group "$_a" >/dev/null || groupadd -r ${_b:+-g "$_b"} "$_a" 2>/dev/null || groupadd -r "$_a" || log "warning: could not add group $_a" ;;
 		user) getent passwd "$_a" >/dev/null || useradd -r -M -u "$_b" -g "$_c" -d "$_d" -s /usr/sbin/nologin -c "$_a" "$_a" 2>/dev/null \
 			|| useradd -r -M -g "$_c" -d "$_d" -s /usr/sbin/nologin -c "$_a" "$_a" || log "warning: could not add user $_a" ;;
+		members) getent group "$_a" >/dev/null || { log "warning: no group $_a"; continue; }
+			for _m in $(getent group "$_b" | cut -d: -f4 | tr , ' '); do usermod -aG "$_a" "$_m" || log "warning: could not add $_m to $_a"; done ;;
 		dir) mkdir -p "$_c" && chmod "$_a" "$_c" && chown "$_b" "$_c" || log "warning: could not set up $_c" ;;
 		copy) if [ ! -e "$_b" ]; then mkdir -p "$(dirname "$_b")" && install -m "$_c" "$_a" "$_b" || log "warning: could not create $_b"; fi ;;
 		enable) [ $_reload = 1 ] || { systemctl daemon-reload 2>/dev/null || true; _reload=1; }
@@ -225,6 +228,18 @@ fetch_deps() {   # $1 = absolute path of the .deb; prints the paths of the depen
 # The Deskbar menu and the app drawer list a program through a launcher in the menu folder, which vos-desktop-sync makes from
 # the .desktop files; dpkg runs it through a trigger, which a bundle does not touch: run it here (the layers are writable in
 # this namespace), so that an app of a bundle shows up in the menus at once, and goes again when it is removed.
+# Apps that need more than the packages Debian lists as their dependencies (virt-manager does nothing without the libvirt
+# daemon, which Debian only recommends): /usr/share/vos/bundle-companions has "NAME: package package ..." lines, and what is
+# listed there is installed after NAME. A companion that fails is reported; NAME stays installed.
+companions() {
+	_cf=/usr/share/vos/bundle-companions; [ -f "$_cf" ] || return 0
+	for _c in $(sed -n "s/^$1:[[:space:]]*//p" "$_cf"); do
+		[ -f "$REG/$_c/info" ] && continue
+		grep -q "^Package: $_c\$" /usr/share/vos/image-dpkg-status 2>/dev/null && continue
+		log "Installing $_c, which $1 needs ..."
+		sh "$0" install "$_c" || log "warning: $_c was not installed; $1 may not work fully"
+	done
+}
 desktop_sync() { [ -x /usr/libexec/vos-desktop-sync ] || return 0; /usr/libexec/vos-desktop-sync >/dev/null 2>&1 || true; }
 
 sync_dpkg_status() {
@@ -469,5 +484,6 @@ if _rf=$(recipe_file "$name"); then cp "$_rf" "$REG/$name/recipe"; log "Setting 
 refresh_args
 [ -n "${VOS_BUNDLE_DEP:-}" ] || rm -rf "$REG/.cache"
 [ -n "${VOS_BUNDLE_DEP:-}" ] || desktop_sync
+[ -n "${VOS_BUNDLE_DEP:-}" ] || companions "$name"
 log "Installed $name $version ($(grep -c . "$st/files") files)."
 [ -z "${depends:-}" ] || [ $nodeps = 0 ] || [ -n "${VOS_BUNDLE_DEP:-}" ] || log "It lists dependencies (not installed, --no-deps): $depends"
