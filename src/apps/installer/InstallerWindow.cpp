@@ -66,6 +66,7 @@
 #include <RootMedia.h>
 
 #include "AppsListView.h"
+#include "ExistingPartitionVisitor.h"
 #include "InstallerDefs.h"
 #include "StatelessApps.h"
 #include "PartitionMenuItem.h"
@@ -87,6 +88,7 @@ static const uint32 kMsgPasswordChanged = 'iPWC';
 static const uint32 kMsgInPlaceSelected = 'iINP';
 static const uint32 kMsgBootChoice      = 'iBCH';
 static const uint32 kMsgSwapChoice      = 'iSWC';
+static const uint32 kMsgHomeChoice      = 'iHMC';
 static const uint32 kMsgSwapSize        = 'iSWS';
 static const uint32 kMsgAppsAll         = 'iAPA';
 static const uint32 kMsgAppsNone        = 'iAPN';
@@ -455,6 +457,11 @@ InstallerWindow::InstallerWindow(bool setupMode)
 	fSwapField = new BMenuField("swapField", B_TRANSLATE("Swap:"),
 		fSwapChoiceMenu);
 
+	fHomeChoiceMenu = new BPopUpMenu("homeChoice");
+	fHomeField = new BMenuField("homeField", B_TRANSLATE("Home:"),
+		fHomeChoiceMenu);
+	fHomeField->SetToolTip(B_TRANSLATE("Put /home on its own partition"));
+
 	BString ramText;
 	ramText << installer_ram_mib();
 	fSwapFileSizeText = ramText;
@@ -527,7 +534,8 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		BSpaceLayoutItem::CreateVerticalStrut(smallGap),
 		BSpaceLayoutItem::CreateVerticalStrut(smallGap),
 		BSpaceLayoutItem::CreateVerticalStrut(smallGap),
-		BSpaceLayoutItem::CreateVerticalStrut(itemGap)
+		BSpaceLayoutItem::CreateVerticalStrut(itemGap),
+		BSpaceLayoutItem::CreateVerticalStrut(smallGap)
 	};
 
 	BGridView* advancedView = new BGridView(B_USE_SMALL_SPACING, 0);
@@ -543,17 +551,19 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		.AddTextControl(fSwapSizeField, 0, 6)
 		.AddMenuField(fFsField, 0, 7)
 		.Add(fFsNote, 0, 8, 2)
-		.Add(bootStruts[3], 0, 9)
-		.Add(fNvramCheck, 0, 10, 2)
-		.Add(bootStruts[4], 0, 11)
-		.Add(securityHeading, 0, 12, 2)
-		.Add(BSpaceLayoutItem::CreateVerticalStrut(smallGap), 0, 13)
-		.Add(fAdvancedCheck, 0, 14, 2)
+		.Add(bootStruts[5], 0, 9)
+		.AddMenuField(fHomeField, 0, 10)
+		.Add(bootStruts[3], 0, 11)
+		.Add(fNvramCheck, 0, 12, 2)
+		.Add(bootStruts[4], 0, 13)
+		.Add(securityHeading, 0, 14, 2)
 		.Add(BSpaceLayoutItem::CreateVerticalStrut(smallGap), 0, 15)
-		.AddTextControl(fRootPasswordField, 0, 16)
+		.Add(fAdvancedCheck, 0, 16, 2)
 		.Add(BSpaceLayoutItem::CreateVerticalStrut(smallGap), 0, 17)
-		.AddTextControl(fRootConfirmField, 0, 18)
-		.AddGlue(0, 19, 2);
+		.AddTextControl(fRootPasswordField, 0, 18)
+		.Add(BSpaceLayoutItem::CreateVerticalStrut(smallGap), 0, 19)
+		.AddTextControl(fRootConfirmField, 0, 20)
+		.AddGlue(0, 21, 2);
 
 	BTabView* setupTabs = new BTabView("setup", B_WIDTH_FROM_LABEL);
 	setupTabs->SetBorder(B_NO_BORDER);
@@ -583,7 +593,8 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		fRootConfirmField->CreateLabelLayoutItem(),
 		fSwapSizeField->CreateLabelLayoutItem(),
 		fBootloaderField->CreateLabelLayoutItem(),
-		fSwapField->CreateLabelLayoutItem()
+		fSwapField->CreateLabelLayoutItem(),
+		fHomeField->CreateLabelLayoutItem()
 	};
 	float labelWidth = 0;
 	for (BLayoutItem* item : labelItems)
@@ -603,7 +614,8 @@ InstallerWindow::InstallerWindow(bool setupMode)
 	fMenuBar->AddItem(fToolsMenu);
 
 	// Menu fields keep their preferred width in a grid; let them fill it.
-	BMenuField* menuFields[] = { fDestMenuField, fBootloaderField, fSwapField };
+	BMenuField* menuFields[] = { fDestMenuField, fBootloaderField, fSwapField,
+		fHomeField };
 	for (BMenuField* field : menuFields) {
 		field->CreateMenuBarLayoutItem()->SetExplicitMaxSize(
 			BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -648,6 +660,7 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		fBootloaderField->Hide();
 		fSwapField->Hide();
 		fSwapSizeField->Hide();
+		fHomeField->Hide();
 		fNvramCheck->Hide();
 		for (BLayoutItem* item : bootStruts)
 			item->SetVisible(false);
@@ -762,6 +775,10 @@ InstallerWindow::MessageReceived(BMessage* message)
 			const char* plan = NULL;
 			if (message->FindString("plan", &plan) == B_OK) {
 				fPlanText = plan;
+				fUpgradeTarget.Truncate(0);
+				message->FindString("upgrade", &fUpgradeTarget);
+				fPlanHome.Truncate(0);
+				message->FindString("home", &fPlanHome);
 				fPlanSwapHint.Truncate(0);
 				message->FindString("swap", &fPlanSwapHint);
 				fPlanSwapHintMiB = 0;
@@ -799,6 +816,16 @@ InstallerWindow::MessageReceived(BMessage* message)
 				fSwapExplicit = true;
 			}
 			_UpdateSwapControls();
+			_UpdateControls();
+			break;
+		}
+
+		case kMsgHomeChoice:
+		{
+			const char* devnode = NULL;
+			fHomeChoice.Truncate(0);
+			if (message->FindString("devnode", &devnode) == B_OK)
+				fHomeChoice = devnode;
 			_UpdateControls();
 			break;
 		}
@@ -875,6 +902,11 @@ InstallerWindow::MessageReceived(BMessage* message)
 
 			InstallSpec spec;
 			spec.planText = fPlanText;
+			// An upgrade is a devnode plus a flag: no plan is applied.
+			spec.upgrade = !fUpgradeTarget.IsEmpty();
+			spec.targetPath = fUpgradeTarget;
+			// A guided plan owns /home; otherwise the Advanced choice.
+			spec.homeDevice = !fPlanHome.IsEmpty() ? fPlanHome : fHomeChoice;
 			_ReadBootloaderChoice();
 			_ReadSwapChoice();
 			if (!inPlace) {
@@ -985,7 +1017,10 @@ InstallerWindow::MessageReceived(BMessage* message)
 				(PartitionMenuItem*)fDestMenu->FindMarked();
 			bool inPlace = target != NULL
 				&& target->ID() == (partition_id)kInPlacePartitionId;
-			BString text = B_TRANSLATE("Installation completed successfully.");
+			BString text = fUpgradeTarget.IsEmpty()
+				? B_TRANSLATE("Installation completed successfully.")
+				: B_TRANSLATE("Upgrade completed successfully. Your "
+					"files and accounts were kept.");
 			text << "\n\n";
 			if (fStatelessMode) {
 				text << B_TRANSLATE("Restart to use the new system. The "
@@ -1146,11 +1181,18 @@ InstallerWindow::_ScanPartitions()
 	fWorkerThread->ScanDisksPartitions(fDestMenu, fBootloaderMenu);
 
 	if (!fPlanText.IsEmpty()) {
+		BString plannedLabel(B_TRANSLATE("New V\\OS partition (created "
+			"at install time)"));
+		BString plannedShort(B_TRANSLATE("New V\\OS partition"));
+		if (!fUpgradeTarget.IsEmpty()) {
+			// Nothing is created: the entry names the install upgraded.
+			plannedLabel.SetToFormat(B_TRANSLATE("Upgrade %s in place "
+				"(keep data)"), fUpgradeTarget.String());
+			plannedShort.SetToFormat(B_TRANSLATE("Upgrade %s"),
+				fUpgradeTarget.String());
+		}
 		PartitionMenuItem* planned = new PartitionMenuItem(
-			"planned",
-			B_TRANSLATE("New V\\OS partition (created at install "
-				"time)"),
-			B_TRANSLATE("New V\\OS partition"),
+			"planned", plannedLabel.String(), plannedShort.String(),
 			new BMessage(TARGET_PARTITION), kPlannedPartitionId);
 		planned->SetIsValidTarget(true);
 		fDestMenu->AddItem(planned, 0);
@@ -1571,11 +1613,91 @@ void
 InstallerWindow::_ClearPlan()
 {
 	fPlanText.Truncate(0);
+	fUpgradeTarget.Truncate(0);
+	fPlanHome.Truncate(0);
 	fPlanSwapHint.Truncate(0);
 	fPlanSwapHintMiB = 0;
 	_ScanPartitions();
 }
 
+
+
+void
+InstallerWindow::_RebuildHomeMenu(PartitionMenuItem* target, bool planned,
+	bool inPlace)
+{
+	BMenuItem* item;
+	while ((item = fHomeChoiceMenu->RemoveItem((int32)0)) != NULL)
+		delete item;
+
+	fHomeChoiceMenu->AddItem(new BMenuItem(B_TRANSLATE("None"),
+		new BMessage(kMsgHomeChoice)));
+
+	// A guided plan already decided /home; an upgrade keeps the target's.
+	if (!fPlanHome.IsEmpty()) {
+		BMessage* message = new BMessage(kMsgHomeChoice);
+		message->AddString("devnode", fPlanHome);
+		BMenuItem* planItem = new BMenuItem(fPlanHome.String(), message);
+		fHomeChoiceMenu->AddItem(planItem);
+		planItem->SetMarked(true);
+		fHomeChoice = fPlanHome;
+		fHomeChoiceMenu->SetTargetForItems(this);
+		fHomeField->SetEnabled(false);
+		return;
+	}
+
+	BString excludeDevnode;
+	BString excludeDisk;
+	if (planned) {
+		int32 at = fPlanText.FindFirst("disk=");
+		if (at >= 0) {
+			int32 end = fPlanText.FindFirst('\n', at);
+			if (end < 0)
+				end = fPlanText.Length();
+			fPlanText.CopyInto(excludeDisk, at + 5, end - at - 5);
+			excludeDisk.Trim();
+		}
+	} else if (target != NULL && !inPlace) {
+		BDiskDeviceRoster roster;
+		BDiskDevice device;
+		BPartition* partition = NULL;
+		BPath path;
+		if (roster.GetPartitionWithID(target->ID(), &device, &partition)
+				== B_OK && partition->GetPath(&path) == B_OK) {
+			excludeDevnode = path.Path();
+		}
+	}
+
+	if (!inPlace) {
+		BString diskPathOut;
+		BDiskDeviceRoster roster;
+		BDiskDevice device;
+		while (roster.GetNextDevice(&device) == B_OK) {
+			ExistingPartitionVisitor visitor(fHomeChoiceMenu, &diskPathOut,
+				excludeDevnode.IsEmpty() ? NULL : excludeDevnode.String(),
+				excludeDisk.IsEmpty() ? NULL : excludeDisk.String(),
+				kMsgHomeChoice);
+			device.VisitEachDescendant(&visitor);
+		}
+	}
+	fHomeChoiceMenu->SetTargetForItems(this);
+
+	// Keep the choice while it is still offered.
+	int32 marked = 0;
+	for (int32 i = 1; i < fHomeChoiceMenu->CountItems(); i++) {
+		const char* devnode = NULL;
+		if (fHomeChoiceMenu->ItemAt(i)->Message()->FindString("devnode",
+				&devnode) == B_OK && fHomeChoice == devnode) {
+			marked = i;
+			break;
+		}
+	}
+	if (marked == 0)
+		fHomeChoice.Truncate(0);
+	fHomeChoiceMenu->ItemAt(marked)->SetMarked(true);
+	fHomeField->SetEnabled(!inPlace && fUpgradeTarget.IsEmpty()
+		&& fHomeChoiceMenu->CountItems() > 1);
+}
 
 void
 InstallerWindow::_RebuildBootloaderMenu()
@@ -1824,7 +1946,9 @@ InstallerWindow::_RebuildBootloaderMenu()
 	}
 	fSwapChoice = wantedSwap;
 	fPlanSwapMiB = (planned && disk.planSwap) ? disk.planSwapMiB : 0;
-	fSwapField->SetEnabled(!inPlace);
+	// An upgrade keeps the target's swap; there is nothing to choose.
+	fSwapField->SetEnabled(!inPlace && fUpgradeTarget.IsEmpty());
+	_RebuildHomeMenu(target, planned, inPlace);
 	_UpdateSwapControls();
 	_UpdateControls();
 }
@@ -1866,6 +1990,7 @@ InstallerWindow::_UpdateSwapControls()
 	if (shown != NULL && strcmp(fSwapSizeField->Text(), shown) != 0)
 		fSwapSizeField->SetText(shown);
 	fSwapSizeField->SetEnabled(editable && !inPlace
+		&& fUpgradeTarget.IsEmpty()
 		&& fInstallStatus == kReadyForInstall);
 
 	BString note;
@@ -1952,6 +2077,40 @@ InstallerWindow::_ComposeSummary(const char* targetLabel, bool inPlace)
 		summary = B_TRANSLATE("Set up this system with the account "
 			"details above? The live persona will be removed and the "
 			"machine will reboot into normal login.");
+		return summary;
+	}
+
+	if (!fUpgradeTarget.IsEmpty()) {
+		summary = fill_in(B_TRANSLATE("Upgrade {target} in place. "
+			"Nothing is written until you confirm. Afterwards, in "
+			"order:"), { { "{target}", targetLabel } });
+		summary << "\n\n";
+		summary << "- " << B_TRANSLATE("Keep the partition layout: no "
+			"partition is created, formatted or deleted.") << "\n";
+		summary << "- " << B_TRANSLATE("Replace the system files with "
+			"the running system's.") << "\n";
+		summary << "- " << B_TRANSLATE("Keep /home, the existing "
+			"accounts, hostname and fstab.") << "\n";
+		summary << "- " << B_TRANSLATE("No swap is added.") << "\n";
+		if (fBootloaderChoice.StartsWith("esp:")) {
+			summary << "- " << B_TRANSLATE("Install the UEFI boot "
+				"loader to the chosen ESP. Files go under "
+				"\\EFI\\Vitruvian; existing boot entries are kept.")
+				<< "\n";
+		} else if (fBootloaderChoice.StartsWith("both:")) {
+			summary << "- " << B_TRANSLATE("Install the UEFI boot "
+				"loader to the chosen ESP and the BIOS boot loader "
+				"(GRUB) to the master boot record of the target "
+				"disk.") << "\n";
+		} else if (fBootloaderChoice == "bios:disk") {
+			summary << "- " << B_TRANSLATE("Install the BIOS boot "
+				"loader (GRUB) to the master boot record of the "
+				"target disk.") << "\n";
+		} else {
+			summary << "- " << B_TRANSLATE("No boot loader. The "
+				"system keeps the one it has.") << "\n";
+		}
+		summary << "\n" << B_TRANSLATE("This cannot be undone. Continue?");
 		return summary;
 	}
 

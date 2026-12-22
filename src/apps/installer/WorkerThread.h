@@ -26,6 +26,9 @@ struct InstallSpec {
 								InstallSpec();
 
 		BString				planText;
+		// Home partition devnode; empty keeps /home on the root
+		// filesystem (btrfs @home subvolume when the root is btrfs).
+		BString				homeDevice;
 		// Empty: derive the target from the plan's role=root volume.
 		BString				targetPath;
 		// "vitruvian", "removable" or "none"; BIOS handled separately.
@@ -37,6 +40,10 @@ struct InstallSpec {
 		bool				allowClobberEfi;
 		bool				nvram;
 		bool				keepSsh;
+		// Upgrade in place: no partition plan is applied, targetPath is
+		// the existing root, and /home plus the target's local /etc are
+		// kept while the system files are replaced.
+		bool				upgrade;
 		// "partition", "file", "none"; empty keeps the helper's default.
 		BString				swapMode;
 		// Devnode for "partition"; empty means the plan's role=swap volume.

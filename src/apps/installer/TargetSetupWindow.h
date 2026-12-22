@@ -14,6 +14,7 @@
 class BButton;
 class BCheckBox;
 class BMenuField;
+class BMenuItem;
 class BPopUpMenu;
 class BTextControl;
 class BTextView;
@@ -30,6 +31,10 @@ public:
 private:
 			void				_ScanDisks();
 			void				_ScanExistingPartitions();
+			// Adds "Upgrade, keep data" to the mode menu when one of the
+			// candidate partitions holds an existing install.
+			void				_ProbeUpgradeTargets();
+			void				_RefreshHomeMenu();
 			void				_UpdateControls();
 			bool				_BuildPlan(BString& planOut,
 									BString& errorOut);
@@ -42,6 +47,12 @@ private:
 			BMenuField*			fModeField;
 			BPopUpMenu*			fFilesystemMenu;
 			BMenuField*			fFilesystemField;
+			BPopUpMenu*			fHomeMenu;
+			BMenuField*			fHomeField;
+			BPopUpMenu*			fHomeActionMenu;
+			BMenuField*			fHomeActionField;
+			BPopUpMenu*			fHomeFilesystemMenu;
+			BMenuField*			fHomeFilesystemField;
 			BPopUpMenu*			fTableMenu;
 			BMenuField*			fTableField;
 			BPopUpMenu*			fExistingMenu;
@@ -54,6 +65,10 @@ private:
 			BTextView*			fPreview;
 			BButton*			fApplyButton;
 			BButton*			fCloseButton;
+
+			// The "Upgrade, keep data" mode entry; NULL until the probe
+			// finds a partition that already holds an install.
+			BMenuItem*			fUpgradeItem;
 
 			// Disk path for the "existing partition" mode's target.
 			BString				fExistingDiskPath;

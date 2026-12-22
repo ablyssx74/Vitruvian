@@ -1549,10 +1549,12 @@ DrmHWInterface::_SyncOutputSprites()
 		Output* output = fOutputs[i];
 
 		// Every output the pointer reaches into shows its part of it.
-		// NVIDIA's driver makes the legacy cursor call (drmModeMoveCursor) wait for a page flip in flight on the output, up to
-		// several frames; the call is made for every pointer move, in the thread that also moves windows, and a window that
-		// is drawn often (Firefox) made a drag by its frame on a second output stutter. Such an output blends the pointer in
-		// software, as one without a sprite does.
+		// NVIDIA's driver makes the legacy cursor call (drmModeMoveCursor)
+		// wait for a page flip in flight on the output, up to several
+		// frames. It is made for every pointer move, in the thread that
+		// also moves windows, so dragging a window that is drawn often
+		// (Firefox) by its frame stuttered on a second output. Such an
+		// output blends the pointer in software, as one without a sprite.
 		if (output->nvidiaDriver < 0) {
 			drmVersionPtr version = drmGetVersion(output->fd);
 			output->nvidiaDriver = version != NULL && version->name != NULL

@@ -19,6 +19,7 @@ class BCheckBox;
 class BMenu;
 class BMenuBar;
 class BMenuField;
+class PartitionMenuItem;
 class BMenuItem;
 class BPopUpMenu;
 class BStatusBar;
@@ -60,6 +61,8 @@ private:
 			void				_QuitCopyEngine(bool askUser);
 			void				_LaunchDriveSetup();
 			void				_RebuildBootloaderMenu();
+			void				_RebuildHomeMenu(PartitionMenuItem* target,
+									bool planned, bool inPlace);
 			void				_ClearPlan();
 			BString				_ComposeSummary(const char* targetLabel,
 									bool inPlace);
@@ -90,6 +93,8 @@ private:
 			BMenuField*			fBootloaderField;
 			BPopUpMenu*			fSwapChoiceMenu;
 			BMenuField*			fSwapField;
+			BPopUpMenu*			fHomeChoiceMenu;
+			BMenuField*			fHomeField;
 			BTextControl*		fSwapSizeField;
 			BCheckBox*			fNvramCheck;
 			BCheckBox*			fKeepSshCheck;
@@ -123,11 +128,19 @@ private:
 			// Partition plan built by the target-setup dialog; applied
 			// by the helper only after the final confirmation.
 			BString				fPlanText;
+			// Devnode of an existing install to upgrade in place; empty
+			// for a fresh install. Set together with fPlanText, which
+			// only carries the (operation-free) plan the dialog shows.
+			BString				fUpgradeTarget;
+			// Home partition devnode for the plan; empty: stay on the
+			// root filesystem (btrfs @home when the root is btrfs).
+			BString				fPlanHome;
 			BString				fBootloaderChoice;
 			bool				fBootloaderExplicit;
 			// "part:<devnode>", "plan", "file" or "none".
 			BString				fSwapChoice;
 			bool				fSwapExplicit;
+			BString				fHomeChoice;
 			BString				fSwapFileSizeText;
 			BString				fPlanSwapHint;
 			int64				fPlanSwapHintMiB;
