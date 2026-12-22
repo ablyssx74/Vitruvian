@@ -23,9 +23,9 @@ snap() {
 			case $n:$(cat "$t/wchan" 2>/dev/null) in app_server:nexus_port_wait_readable|input_server:nexus_port_wait_readable|*:ep_poll|*:futex_wait*|*:do_poll*|*:do_epoll_wait|*:hrtimer_nanosleep|*:0) ;;
 				app_server:*|input_server:*) sed 's/^/      k: /' "$t/stack" 2>/dev/null | head -10 ;; esac
 		done
-		case $n in app_server|input_server)
+		case $n in app_server|input_server|hdesktop|Deskbar|Tracker)
 			if command -v eu-stack >/dev/null 2>&1; then echo "  user-space stacks:"; eu-stack -p "$p" 2>&1 | head -150
-			elif command -v gdb >/dev/null 2>&1; then echo "  user-space stacks:"; gdb -p "$p" -batch -ex 'thread apply all bt 12' 2>&1 | grep -E '^(Thread|#)' | head -200
+			elif command -v gdb >/dev/null 2>&1; then echo "  user-space stacks:"; gdb -p "$p" -batch -ex 'thread apply all bt 12' 2>&1 | grep -E '^(Thread|#)' | awk 'BEGIN{RS="Thread ";ORS=""} /lp_|util_queue|llvmpipe|swrast/ {next} NF {print "Thread " $0}' | head -300
 			else echo "  (no eu-stack or gdb: no user-space stacks)"; fi ;; esac
 	done
 	echo "--- gpu"; nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,clocks.gr,power.draw,pstate --format=csv 2>&1 | head -3
