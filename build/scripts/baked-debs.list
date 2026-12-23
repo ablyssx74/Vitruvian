@@ -3,7 +3,7 @@
 # bake.sh downloads any that are missing from the build dir and checks the md5.
 hDesktop | vitruvian-1.4.37-35 | hdesktop-vitruvian_1.4.37-35_amd64.deb | 26a470257e4854d3499cb447af004e5c
 hDesktop | vitruvian-icon-themes-2 | snaketracker-icon-themes_2_all.deb | d30ee572691a07eca027e59dd10cca8c
-haiku | snaketracker-vitruvian-1.0.102-33 | snaketracker_1.0.102-33_amd64.deb | 4ddcff00345812e0af516f232de877e6
+haiku | snaketracker-vitruvian-1.0.102-34 | snaketracker_1.0.102-34_amd64.deb | 05146ed3b198d5697d032c60d18e08a9
 haiku | xfwm-themes-vitruvian-1.0.22-2 | xfwm-themes-vitruvian_1.0.22-2_amd64.deb | 4ff38d761b18eaaa21b7ae048e13e415
 Pe | v2.5.0-git92f20d8-6-vitruvian | pe_2.5.0+git92f20d8-6_amd64.deb | 15ecd849bd90b0961a80e394e34f67e2
 hTV | v1.3.5-5-vitruvian | htv_1.3.5-5_amd64.deb | cda8c7235a21cb05df4b1fe8803ffb0f
