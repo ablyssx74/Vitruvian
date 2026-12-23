@@ -20,6 +20,7 @@ set(SYSTEMD_SERVICES
   data/systemd/vos-firstboot-apps.service
   data/systemd/vos-nvidia-firstboot.service
   data/systemd/vos-freeze-watch.service
+  data/systemd/vos-overlay-sweep.service
 )
 
 install(FILES data/tmpfiles.d/vos.conf
@@ -87,6 +88,7 @@ install(PROGRAMS data/bin/system-help
   DESTINATION /usr/bin/)
 install(PROGRAMS data/libexec/vos-slot-lib.sh data/libexec/vos-boot-good data/libexec/vos-firstboot-apps
   data/libexec/vos-nvidia-firstboot data/libexec/vos-restart-notice data/libexec/vos-setup-progress
+  data/libexec/vos-overlay-sweep
   DESTINATION /usr/libexec/)
 # builds the NVIDIA driver as a bundle for the running kernel (vos-nvidia-firstboot)
 install(PROGRAMS build/scripts/vos-make-nvidia-bundle.sh

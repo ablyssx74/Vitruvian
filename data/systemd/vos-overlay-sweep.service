@@ -1,0 +1,15 @@
+[Unit]
+Description=V\OS: remove overlay entries whose data is not in the new image
+ConditionKernelCommandLine=vos.stateless
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target cups.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vos-overlay-sweep
+TimeoutStartSec=120
+
+[Install]
+WantedBy=sysinit.target

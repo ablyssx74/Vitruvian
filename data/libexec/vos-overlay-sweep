@@ -1,0 +1,72 @@
+#!/bin/sh
+# vos-overlay-sweep: remove "metadata-only" entries that lost their data after an image change.
+#
+# /etc, /usr and /system are overlays whose upper layer lives on the data partition and stays when a new image
+# is installed. A chmod/chown (or an attribute write) on a file that only the image has makes overlayfs keep just
+# the metadata in the upper layer (a "metacopy" entry) and read the data from the image. When a later image does
+# not have that file any more, the entry is orphaned: the file reads as an I/O error and is hidden
+# (kernel log: "metacopy with no lower data found"). This removes such entries, once per image version.
+#
+#   vos-overlay-sweep            sweep if the image version changed since the last sweep
+#   vos-overlay-sweep --force    sweep now
+#   vos-overlay-sweep --check    only list the orphaned entries; change nothing (implies --force)
+set -u
+
+MODE=auto
+case "${1:-}" in
+	--force) MODE=force ;;
+	--check) MODE=check ;;
+	"") ;;
+	*) echo "usage: vos-overlay-sweep [--force|--check]" >&2; exit 2 ;;
+esac
+
+STAMP=/var/lib/vos/overlay-sweep-version
+CUR=$(cat /usr/lib/vos/image-version 2>/dev/null || echo unknown)
+say() { echo "vos-overlay-sweep: $*"; [ -n "${INVOCATION_ID:-}" ] && logger -t vos-overlay-sweep -- "$*" 2>/dev/null; return 0; }
+
+if [ "$MODE" = auto ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$CUR" ]; then
+	exit 0
+fi
+command -v getfattr >/dev/null 2>&1 || { say "getfattr is not installed, nothing done"; exit 0; }
+[ "$(id -u)" = 0 ] || { echo "vos-overlay-sweep: needs root" >&2; exit 1; }
+
+found=0; removed=0
+for layer in etc usr system; do
+	U=/data/$layer-layer/upper
+	[ -d "$U" ] || continue
+	# paths of the upper files that carry the metacopy marker (printed without the leading slash)
+	getfattr -R -h -m '^trusted\.overlay\.metacopy$' -e hex "$U" 2>/dev/null | sed -n 's/^# file: //p' |
+	while IFS= read -r p; do
+		f=/$p
+		rel=${f#"$U"/}
+		[ "$rel" != "$f" ] || continue
+		ov=/$layer/$rel
+		# the data is there: leave it alone
+		stat -c %s "$ov" >/dev/null 2>&1 && continue
+		# only an entry whose directory can be read but whose own lookup fails is orphaned
+		[ -d "$(dirname "$ov")" ] || continue
+		echo "$layer $rel"
+	done
+done > /run/vos-overlay-sweep.list
+
+while IFS=' ' read -r layer rel; do
+	[ -n "$rel" ] || continue
+	found=$((found + 1))
+	if [ "$MODE" = check ]; then
+		say "orphaned: /$layer/$rel"
+	elif rm -f "/data/$layer-layer/upper/$rel"; then
+		removed=$((removed + 1))
+		say "removed the orphaned entry /$layer/$rel (its data is not in this image)"
+	else
+		say "could not remove /data/$layer-layer/upper/$rel"
+	fi
+done < /run/vos-overlay-sweep.list
+rm -f /run/vos-overlay-sweep.list
+
+if [ "$MODE" = check ]; then
+	say "$found orphaned entries (nothing changed)"
+else
+	mkdir -p "$(dirname "$STAMP")" && echo "$CUR" > "$STAMP"
+	say "done for $CUR: $removed removed"
+fi
+exit 0
