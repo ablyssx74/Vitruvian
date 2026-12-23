@@ -207,7 +207,15 @@ AppServer::MessageReceived(BMessage* message)
 					// TODO: test if the user exists on the system
 					// TODO: maybe have a separate AS_START_DESKTOP_SESSION for
 					// authorizing the user
-					desktop = _CreateDesktop(userID, targetScreen);
+					if (serverUid != 0 && userID != (int32)serverUid) {
+						// This app_server belongs to one user's session. A program of another user (mimeset, run as
+						// root at the first login, asked before the session's own programs on a fresh profile) must not
+						// take the screens with a desktop of its own: the first desktop owns them, and the session's
+						// own programs were then refused (empty desktop, no Deskbar or Tracker).
+						syslog(LOG_WARNING, "AS_GET_DESKTOP: not creating a desktop for user %" B_PRId32
+							" in the session of user %u\n", userID, (unsigned)serverUid);
+					} else
+						desktop = _CreateDesktop(userID, targetScreen);
 				}
 			}
 

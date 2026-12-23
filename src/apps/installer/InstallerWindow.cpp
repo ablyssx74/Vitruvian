@@ -682,6 +682,9 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		fBootloaderField->Hide();
 		fSwapField->Hide();
 		fSwapSizeField->Hide();
+		// /home is the data partition of the layout: nothing to choose (the menu is only filled for
+		// partition installs, so it would show its internal name and no entries)
+		fHomeField->Hide();
 		for (BLayoutItem* item : bootStruts)
 			item->SetVisible(false);
 		fKeepSshCheck->Hide();
