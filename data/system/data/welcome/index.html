@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Welcome to V\OS</title>
+<title>Welcome to Stateless V\OS (unofficial)</title>
 <style>
 :root { --bg:#f7f7f5; --fg:#1d1d1f; --muted:#5a5a60; --card:#fff; --line:#e2e2e0; --accent:#2a5bd7; }
 @media (prefers-color-scheme: dark) {
@@ -24,6 +24,8 @@ p.lead { color:var(--muted); margin:4px 0 0; }
 section { margin-top:36px; }
 a { color:var(--accent); }
 .donate { border-color:var(--accent); }
+.unofficial { border:2px solid #b4540a; border-radius:10px; padding:12px 18px; margin:16px 0 8px; }
+.unofficial b.badge { display:inline-block; background:#b4540a; color:#fff; padding:1px 9px; border-radius:6px; letter-spacing:.06em; font-size:.85rem; margin-right:8px; }
 footer { margin-top:48px; color:var(--muted); font-size:.9rem; }
 </style>
 </head>
@@ -32,10 +34,19 @@ footer { margin-top:48px; color:var(--muted); font-size:.9rem; }
 <header>
   <img src="logo.png" alt="">
   <div>
-    <h1>Welcome to V\OS</h1>
+    <h1>Welcome to Stateless V\OS <small style="font-size:.5em;color:#b4540a;letter-spacing:.06em">UNOFFICIAL</small></h1>
     <p class="lead">A desktop built on ideas of speed and simplicity, inspired by the BeOS, that runs on top of the Linux kernel.</p>
   </div>
 </header>
+
+<div class="unofficial">
+  <p><b class="badge">UNOFFICIAL</b><b>This is not the official V\OS.</b> Stateless V\OS is one person's experiment with A/B partitioning, a read-only
+  system and a different kernel and scheduler, built on <a href="https://v-os.dev">V\OS</a>. It is not made, supported or endorsed by the V\OS project.</p>
+  <p>Problems with this system go to its own page: <a href="https://github.com/ablyssx74/vos-releases/issues">ablyssx74/vos-releases</a>.
+  Please do not report them to the V\OS project unless they also happen on the official V\OS. What is different, and the official project, are on the
+  <a href="https://ablyssx74.github.io/vos-releases/">Stateless V\OS page</a>.</p>
+  <p>This page, its logo and the desktop artwork are from V\OS. The system is V\OS with its packages and tools, plus the Stateless additions.</p>
+</div>
 
 <section>
 <h2>Where to start</h2>

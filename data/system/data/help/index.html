@@ -41,6 +41,8 @@ td:first-child { min-width:9em; }
 .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px; }
 .grid .card { margin:0; }
 .tag { font-size:.75rem; padding:1px 7px; border-radius:99px; border:1px solid var(--line); color:var(--muted); vertical-align:middle; }
+.unofficial { border:2px solid #b4540a; border-radius:10px; padding:12px 18px; margin:16px 0 8px; }
+.unofficial b.badge { display:inline-block; background:#b4540a; color:#fff; padding:1px 9px; border-radius:6px; letter-spacing:.06em; font-size:.85rem; margin-right:8px; }
 footer { margin-top:56px; color:var(--muted); font-size:.9rem; }
 @media (max-width: 800px) { .wrap { grid-template-columns:minmax(0,1fr); padding:20px 14px 56px; } nav { position:static; columns:2; } header img { width:48px; } h1 { font-size:1.6rem; } }
 </style>
@@ -79,6 +81,14 @@ footer { margin-top:56px; color:var(--muted); font-size:.9rem; }
     <p class="lead">V\OS Stateless: how it is built, what it gives you, and every command it adds. It is built around the regular V\OS from the <a href="https://v-os.dev">V\OS project</a>, and it keeps that system's desktop, apps and kernel interfaces.</p>
   </div>
 </header>
+
+<div class="unofficial">
+  <p><b class="badge">UNOFFICIAL</b><b>Stateless V\OS is not the official V\OS.</b> It is my experiment with A/B partitioning, a read-only system and a
+  different kernel and scheduler, built on <a href="https://v-os.dev">V\OS</a> (<a href="https://github.com/VitruvianOS/Vitruvian">source</a>).
+  It is not made, supported or endorsed by the V\OS project, and problems with it go to ablyssx74/vos-releases, not to the V\OS project.</p>
+  <p>Credits: the desktop, the Welcome page, its logo and the artwork are V\OS's. What is new here is the stateless layout (read-only root, A/B slots,
+  a data partition, signed live updates), the kernel and the tools around them.</p>
+</div>
 
 <section id="start">
 <h2>Quick start</h2>
