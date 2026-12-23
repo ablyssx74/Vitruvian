@@ -179,6 +179,7 @@ systemctl enable vos-attrs-sync.service 2>/dev/null || true
 systemctl enable vos-desktop-sync.service 2>/dev/null || true
 systemctl enable vos-boot-good.service 2>/dev/null || true
 systemctl enable vos-freeze-watch.service 2>/dev/null || true
+systemctl enable vos-overlay-sweep.service 2>/dev/null || true
 # Menu entries for everything already installed.
 /usr/libexec/vos-desktop-sync || true
 
