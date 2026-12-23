@@ -210,45 +210,45 @@ function vos_esp {
 # rcupdate.rcu_expedited=1 shortens RCU grace periods (faster boot, module loads).
 set vos_cmd="ro vos.stateless console=tty0 console=ttyS0,115200 cryptomgr.notests rcupdate.rcu_expedited=1 $vos_extra"
 
-menuentry 'V\OS Stateless' {
+menuentry 'Stateless V\OS (unofficial)' {
     vos_esp
     set vos_bundle_args=
     if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
     linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd $vos_bundle_args quiet splash loglevel=3 systemd.show_status=false
     initrd /vos/$vos_boot/initrd.img
 }
-menuentry 'V\OS Stateless previous version' {
+menuentry 'Stateless V\OS (unofficial) - previous version' {
     vos_esp
     set vos_bundle_args=
     if [ -f /vos/$vos_other/args ]; then source /vos/$vos_other/args; fi
     linux /vos/$vos_other/vmlinuz root=$vos_root_other vos.slot=$vos_other $vos_data_arg $vos_cmd $vos_bundle_args quiet splash loglevel=3
     initrd /vos/$vos_other/initrd.img
 }
-menuentry 'V\OS Stateless reset settings (/etc back to the defaults)' {
+menuentry 'Stateless V\OS (unofficial) - reset settings (/etc back to the defaults)' {
     vos_esp
     set vos_bundle_args=
     if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
     linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd $vos_bundle_args vos.reset-etc quiet splash loglevel=3
     initrd /vos/$vos_boot/initrd.img
 }
-menuentry 'V\OS Stateless (full initramfs: try this if the first entry does not find the disk)' {
+menuentry 'Stateless V\OS (unofficial) - full initramfs, try this if the first entry does not find the disk' {
     insmod part_gpt
     insmod fat
     vos_esp
     linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd $vos_bundle_args quiet splash loglevel=3
     initrd /vos/$vos_boot/initrd.full.img
 }
-menuentry 'V\OS Stateless Safe Mode' {
+menuentry 'Stateless V\OS (unofficial) - Safe Mode' {
     vos_esp
     linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd nomodeset acpi=off noapic nosmp ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons
     initrd /vos/$vos_boot/initrd.full.img
 }
-menuentry 'V\OS Stateless Debug' {
+menuentry 'Stateless V\OS (unofficial) - Debug' {
     vos_esp
     linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd ignore_loglevel systemd.show_status=true vitruvian.sshdebug
     initrd /vos/$vos_boot/initrd.full.img
 }
-menuentry 'V\OS Stateless Recovery' {
+menuentry 'Stateless V\OS (unofficial) - Recovery' {
     vos_esp
     linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd ignore_loglevel vitruvian.recovery systemd.unit=rescue.target
     initrd /vos/$vos_boot/initrd.full.img

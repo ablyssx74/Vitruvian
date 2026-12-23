@@ -36,7 +36,7 @@ fi
 
 _debug=""
 if [ -f /etc/systemd/system/vos-sshdebug.service ]; then
-    _debug="menuentry \"Vitruvian (SSH Debug)\" {
+    _debug="menuentry 'Stateless V\OS (unofficial) - SSH Debug' {
     prepare_grub_to_access_device \"${GRUB_DEVICE_BOOT}\"
     linux $_rel_vmlinuz root=UUID=$_root rw $_rf console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel systemd.show_status=true vitruvian.sshdebug
     initrd $_rel_initrd
@@ -48,14 +48,14 @@ _nvidia_kms=""
 [ -f /etc/vos/nvidia.conf ] && _nvidia_kms=" nvidia-drm.modeset=0"
 
 cat <<EOF
-menuentry "Vitruvian (Safe Mode)" {
+menuentry 'Stateless V\OS (unofficial) - Safe Mode' {
     prepare_grub_to_access_device "${GRUB_DEVICE_BOOT}"
     insmod all_video
     set gfxpayload=1024x768x32,1024x768,800x600,auto
     linux $_rel_vmlinuz root=UUID=$_root rw $_rf nomodeset$_nvidia_kms acpi=off noapic nosmp console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons noresume
     initrd $_rel_initrd
 }
-menuentry "Vitruvian (Recovery)" {
+menuentry 'Stateless V\OS (unofficial) - Recovery' {
     prepare_grub_to_access_device "${GRUB_DEVICE_BOOT}"
     linux $_rel_vmlinuz root=UUID=$_root rw $_rf console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel vitruvian.recovery systemd.unit=rescue.target noresume
     initrd $_rel_initrd

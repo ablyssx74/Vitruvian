@@ -690,7 +690,7 @@ InstallerWindow::InstallerWindow(bool setupMode)
 		fKeepSshCheck->Hide();
 		fNvramCheck->SetEnabled(true);
 		fDestMenuField->SetLabel(B_TRANSLATE("Install on disk:"));
-		SetTitle(B_TRANSLATE("V\\OS Stateless Installer"));
+		SetTitle(B_TRANSLATE("Stateless V\\OS Installer (unofficial)"));
 	}
 
 	_UpdateAdvancedEnabled();

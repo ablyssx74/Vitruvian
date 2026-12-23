@@ -6,7 +6,7 @@
 set -eu
 
 # Must match the menuentry title image.sh embeds in the raw-image grub.cfg.
-RECOVERY_ENTRY="Vitruvian (Safe Mode)"
+RECOVERY_ENTRY='Stateless V\OS (unofficial) - Safe Mode'
 ESP_MOUNTPOINT=""
 
 usage() {

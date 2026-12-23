@@ -978,7 +978,7 @@ _write_shim_grubcfg() {
     # Debug builds ship vos-sshdebug.service; only then offer the Debug entry.
     _debug_menuentry=""
     if [ -f "$_troot/etc/systemd/system/vos-sshdebug.service" ]; then
-        _debug_menuentry="menuentry \"Vitruvian (SSH Debug)\" {
+        _debug_menuentry="menuentry 'Stateless V\OS (unofficial) - SSH Debug' {
     linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel vitruvian.sshdebug $_resume_cmdline
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }"
@@ -997,17 +997,17 @@ insmod all_video
 insmod gfxterm
 search --no-floppy --fs-uuid --set=root $_su
 set timeout=3
-menuentry "Vitruvian" {
+menuentry 'Stateless V\OS (unofficial)' {
     linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags quiet splash fsck.mode=auto fsck.repair=preen $_extra_cmdline $_resume_cmdline
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }
-menuentry "Vitruvian (Safe Mode)" {
+menuentry 'Stateless V\OS (unofficial) - Safe Mode' {
     insmod all_video
     set gfxpayload=1024x768x32,1024x768,800x600,auto
     linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags nomodeset acpi=off noapic nosmp console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons noresume
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }
-menuentry "Vitruvian (Recovery)" {
+menuentry 'Stateless V\OS (unofficial) - Recovery' {
     linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel vitruvian.recovery systemd.unit=rescue.target noresume
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }

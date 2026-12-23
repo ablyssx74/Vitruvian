@@ -35,9 +35,14 @@ EULAWindow::EULAWindow()
 	BString infoText;
 	if (stateless_install_available()) {
 		infoText << B_TRANSLATE(
-			"Welcome to the V\\OS Stateless Installer.\n\n");
+			"Welcome to the Stateless V\\OS Installer (unofficial).\n\n");
 		infoText << B_TRANSLATE(
-			"V\\OS Stateless is beta software. Installing it erases the disk "
+			"This is not the official V\\OS. Stateless V\\OS is an unofficial "
+			"experiment with A/B partitioning, a read-only system and a "
+			"different kernel and scheduler, built on V\\OS (v-os.dev). The "
+			"V\\OS project does not make or support it.\n\n");
+		infoText << B_TRANSLATE(
+			"Stateless V\\OS is beta software. Installing it erases the disk "
 			"you choose, so please back up anything important before you "
 			"continue.\n\n");
 		infoText << B_TRANSLATE(
@@ -62,7 +67,7 @@ EULAWindow::EULAWindow()
 			"Package Manager or Ablyss Package Manager.");
 	} else {
 		infoText << B_TRANSLATE(
-			"Welcome to the V\\OS Installer.\n\n");
+			"Welcome to the V\\OS Installer (unofficial build).\n\n");
 		infoText << B_TRANSLATE(
 			"V\\OS is beta software. Installing it can result in the loss of "
 			"data, so please back up anything important before you continue.\n\n");
