@@ -1680,7 +1680,11 @@ DrmHWInterface::_SetOutputDPMS(Output* output, uint32 state)
 		if (prop == NULL)
 			continue;
 		if (strcmp(prop->name, "DPMS") == 0) {
-			if (drmModeConnectorSetProperty(output->fd,
+			// Already there (SetDPMSMode wrote the first output's connector
+			// just before): a write that changes nothing is still a commit.
+			if ((int)conn->prop_values[i] == dpms)
+				output->dpms = state;
+			else if (drmModeConnectorSetProperty(output->fd,
 					output->rawConnector,
 					prop->prop_id, dpms) == 0)
 				output->dpms = state;
@@ -3721,7 +3725,11 @@ DrmHWInterface::_EventThreadMain()
 				// deleted between the NULL check and GetFbId(), and the
 				// token is registered before any completion can land.
 				pthread_mutex_lock(&fFlipMutex);
-				if (fWriteTarget != NULL) {
+				// The screens are going off (SetDPMSMode): a flip issued
+				// now would be the one nvidia-drm waits for, in vain. The
+				// damage rides the retry after the wake-up.
+				if (fWriteTarget != NULL
+						&& fDpmsState.load() == B_DPMS_ON) {
 					attempted = true;
 					const uint32_t fb = scanFlip ? scanFb
 						: fWriteTarget->GetFbId();
@@ -4962,6 +4970,79 @@ DrmHWInterface::SetDPMSMode(uint32 state)
 		}
 	}
 
+	// Switching a connector off while a flip is in flight makes nvidia-drm wait
+	// for that flip's event, which never comes: three seconds per head inside
+	// the ioctl, with fModesetMutex held (a wake-up request queues behind it).
+	// So stop the flips and let the one in flight finish first.
+	const uint32 previous = fDpmsState.load();
+	const bool leavingOn = previous == B_DPMS_ON && state != B_DPMS_ON;
+	std::vector<uint32> savedOutputs;
+	if (leavingOn)
+		_QuiesceForDPMS(state, &savedOutputs);
+
+	status_t status = _WriteDPMS(state);
+
+	if (leavingOn && status != B_OK)
+		_RestoreAfterDPMSFailure(previous, savedOutputs);
+	return status;
+}
+
+
+// Leaving B_DPMS_ON: no new flip from here on, and none left in flight.
+// Called without fModesetMutex and without the exclusive lock.
+void
+DrmHWInterface::_QuiesceForDPMS(uint32 state, std::vector<uint32>* savedOutputs)
+{
+	// The event thread checks this under fFlipMutex before it issues a flip.
+	fDpmsState = state;
+
+	// The exclusive lock is not taken: with a flip stuck, the pacing code
+	// holds it until a completion that never comes. _SetOutputDPMS() also
+	// writes this field without it.
+	for (size_t i = 0; i < fOutputs.size(); i++) {
+		savedOutputs->push_back(fOutputs[i]->dpms);
+		fOutputs[i]->dpms = state;
+	}
+
+	// A flip that was being issued has registered itself once the mutex is
+	// free; then wait for it (_DrainPendingFlip abandons it after 250 ms).
+	pthread_mutex_lock(&fFlipMutex);
+	pthread_mutex_unlock(&fFlipMutex);
+	_DrainPendingFlip();
+
+	// Output flips and a cursor commit still in flight: a short wait.
+	const bigtime_t limit = system_time() + 150000;
+	while (system_time() < limit) {
+		bool busy = _CommitInFlight();
+		pthread_mutex_lock(&fFlipMutex);
+		for (size_t i = 0; i < fOutputs.size(); i++) {
+			if (fOutputs[i]->flipPending)
+				busy = true;
+		}
+		pthread_mutex_unlock(&fFlipMutex);
+		if (!busy)
+			break;
+		snooze(2000);
+	}
+}
+
+
+// The connector could not be switched: the screens are still on, so flips
+// must go on.
+void
+DrmHWInterface::_RestoreAfterDPMSFailure(uint32 previous,
+	const std::vector<uint32>& savedOutputs)
+{
+	for (size_t i = 0; i < fOutputs.size() && i < savedOutputs.size(); i++)
+		fOutputs[i]->dpms = savedOutputs[i];
+	fDpmsState = previous;
+	_RepaintAfterDPMS();
+}
+
+
+status_t
+DrmHWInterface::_WriteDPMS(uint32 state)
+{
 	// The node can be freed by a concurrent udev rescan.
 	ModesetGuard modesetGuard(&fModesetMutex);
 	struct modeset_dev* dev = fDev;
