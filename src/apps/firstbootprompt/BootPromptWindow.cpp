@@ -487,7 +487,7 @@ BootPromptWindow::_InitCatalog(bool saveSettings)
 void
 BootPromptWindow::_UpdateStrings()
 {
-	SetTitle(B_TRANSLATE("Welcome to V\\OS"));
+	SetTitle(B_TRANSLATE("Welcome to V\\OS Unofficial Installer"));
 	BString intro = B_TRANSLATE(
 		"Choose your language and keyboard layout. You can change both "
 		"later.");
