@@ -2,29 +2,100 @@
 # Copyright 2026, Dario Casalinuovo. All rights reserved.
 # Distributed under the terms of the MIT License.
 #
-# Creates the "PDF" print queue (cups-pdf, writes to ~/Desktop) once. The
+# Creates the "PDF" print queue (cups-pdf, writes to ~/Desktop). The
 # package's postinst skips this inside a chroot, which is where images
-# are built. Runs from vos-pdf-printer.service after cupsd is up.
+# are built. Runs from vos-pdf-printer.service after cupsd is up, at every boot.
+#
+# A user who removes the queue keeps it removed. On V\OS Stateless a queue can also
+# go missing without the user's doing: the print queue was made while the first image
+# ran, and a new image (an A/B upgrade) brings its own /etc. So the state file records
+# the image version the queue was last seen with: no queue, and a different image
+# than last time, means the upgrade lost it and it is made again; no queue and the same
+# image means the user removed it, and it stays removed.
+#
+#   vos-pdf-printer           make the queue when it is missing for the reason above
+#   vos-pdf-printer --force   make the queue now, whatever was decided before
 
-MARKER=/var/lib/vos/pdf-printer-created
+STATEDIR=${VOS_STATE_DIR:-/var/lib/vos}
+MARKER=$STATEDIR/pdf-printer-created     # older installs: "made once"
+STATE=$STATEDIR/pdf-printer-state        # queue=present|removed version=IMAGE
+BACKEND=${VOS_PDF_BACKEND:-/usr/lib/cups/backend/cups-pdf}
+CONF=${VOS_PDF_CONF:-/etc/cups/cups-pdf.conf}
+# empty on a normal (writable) install: the image version file is stateless-only
+IMG=$(cat "${VOS_IMAGE_VERSION_FILE:-/usr/lib/vos/image-version}" 2>/dev/null)
 
-[ -x /usr/lib/cups/backend/cups-pdf ] || exit 0
+[ -x "$BACKEND" ] || exit 0
+
+# cupsd is socket activated: give it a moment to answer
+i=0
+while ! lpstat -r >/dev/null 2>&1; do
+    i=$((i + 1)); [ $i -gt 30 ] && exit 0
+    sleep 0.5
+done
+
+has_queue() { LC_ALL=C lpstat -v 2>/dev/null | grep -q 'cups-pdf:/'; }
 
 # The Desktop is always ~/Desktop on V\OS (find_directory), never localized.
-sed -i 's|^Out .*|Out ${HOME}/Desktop|' /etc/cups/cups-pdf.conf
+[ -w "$CONF" ] && sed -i 's|^Out .*|Out ${HOME}/Desktop|' "$CONF"
 
-if ! LC_ALL=C lpstat -v 2>/dev/null | grep -q 'cups-pdf:/'; then
+create_queue() {
     size="$(LC_ALL=C paperconf 2>/dev/null)" || size=a4
     # Name files after the job title, since the PPD default garbles it in cups-pdf 3.0.2,
     # and add the job number only to untitled jobs.
     lpadmin -p PDF -v cups-pdf:/ -m lsb/usr/cups-pdf/CUPS-PDF_opt.ppd \
         -o pdftops-renderer-default=pdftocairo -o printer-is-shared=no \
-        -o PageSize="$size" -o TitlePref=1 -o Label=0 -E || exit 1
+        -o PageSize="$size" -o TitlePref=1 -o Label=0 -E || return 1
     if ! LC_ALL=C lpstat -d 2>/dev/null | grep -q 'system default destination:'; then
         lpadmin -d PDF
     fi
+    return 0
+}
+
+record() {
+    mkdir -p "$STATEDIR"
+    printf 'queue=%s version=%s\n' "$1" "$IMG" > "$STATE.new" && mv -f "$STATE.new" "$STATE"
+    : > "$MARKER"
+}
+
+if [ "${1:-}" = --force ]; then
+    has_queue || create_queue || exit 1
+    record present
+    exit 0
 fi
 
-# Only once: a user who removes the queue keeps it removed.
-mkdir -p "$(dirname "$MARKER")"
-: > "$MARKER"
+if has_queue; then
+    record present
+    exit 0
+fi
+
+# no queue from here on
+if [ -f "$STATE" ]; then
+    last_q=$(sed -n 's/^queue=\([a-z]*\).*/\1/p' "$STATE")
+    last_ver=$(sed -n 's/.* version=//p' "$STATE")
+    case "$last_q" in
+    present)
+        if [ -n "$IMG" ] && [ "$last_ver" != "$IMG" ]; then
+            create_queue || exit 1
+            record present
+        else
+            record removed
+        fi ;;
+    esac
+    exit 0
+fi
+
+if [ -e "$MARKER" ]; then
+    # an install from before the state file: on V\OS Stateless a queue lost to an
+    # image change comes back once; elsewhere a removed queue stays removed
+    if [ -n "$IMG" ]; then
+        create_queue || exit 1
+        record present
+    else
+        record removed
+    fi
+    exit 0
+fi
+
+create_queue || exit 1
+record present
+exit 0

@@ -1,6 +1,5 @@
 [Unit]
-Description=V\OS PDF printer queue (first boot)
-ConditionPathExists=!/var/lib/vos/pdf-printer-created
+Description=V\OS PDF printer queue (first boot, and after an image change)
 Wants=cups.service
 After=cups.service
 
