@@ -1,0 +1,41 @@
+#!/bin/sh
+# vos-dpkg-status-sync: after a new image, make the package list say what is really installed.
+#
+# /var/lib/dpkg/status is on the data partition and stays when a new image is installed, so after an upgrade it still
+# lists the packages of the OLD image (the Package Manager then offers "updates" that the image already has). The image
+# carries its own list (/usr/share/vos/image-dpkg-status); `vos-bundle sync-status` rebuilds /var/lib/dpkg/status from
+# it plus the installed bundles. This runs that once per image version.
+#
+#   vos-dpkg-status-sync           sync if the image version changed since the last sync
+#   vos-dpkg-status-sync --force   sync now
+set -u
+
+case "${1:-}" in
+	--force|"") ;;
+	*) echo "usage: vos-dpkg-status-sync [--force]" >&2; exit 2 ;;
+esac
+
+STAMP=/var/lib/vos/dpkg-status-sync-version
+CUR=$(cat /usr/lib/vos/image-version 2>/dev/null || echo unknown)
+say() { echo "vos-dpkg-status-sync: $*"; [ -n "${INVOCATION_ID:-}" ] && logger -t vos-dpkg-status-sync -- "$*" 2>/dev/null; return 0; }
+
+[ "$(id -u)" = 0 ] || { echo "vos-dpkg-status-sync: needs root" >&2; exit 1; }
+if [ "${1:-}" != --force ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$CUR" ]; then
+	exit 0
+fi
+VB=$(command -v vos-bundle 2>/dev/null || echo /usr/bin/vos-bundle)
+[ -x "$VB" ] || { say "vos-bundle is not installed, nothing done"; exit 0; }
+[ -f /usr/share/vos/image-dpkg-status ] || { say "this image has no package list, nothing done"; exit 0; }
+
+# another vos-bundle (or the package tools) may be running: try a few times
+i=0
+while [ $i -lt 5 ]; do
+	if "$VB" sync-status >/dev/null 2>&1; then
+		mkdir -p "$(dirname "$STAMP")" && echo "$CUR" > "$STAMP"
+		say "package list updated for $CUR"
+		exit 0
+	fi
+	i=$((i + 1)); sleep 3
+done
+say "could not update the package list (vos-bundle sync-status failed); will try again at the next start"
+exit 0

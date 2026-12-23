@@ -1,0 +1,14 @@
+[Unit]
+Description=V\OS: update the package list after a new image
+ConditionKernelCommandLine=vos.stateless
+After=local-fs.target vos-overlay-sweep.service
+Before=vos-firstboot-apps.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vos-dpkg-status-sync
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
