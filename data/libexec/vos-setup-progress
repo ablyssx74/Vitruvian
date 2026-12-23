@@ -1,0 +1,18 @@
+#!/bin/sh
+# V\OS: show the window that follows the first-start work (the apps chosen in the installer, the NVIDIA driver), at login
+# (started by UserBootscript). Does nothing when nothing is pending, so a normal login never sees it. The window is
+# /system/apps/SetupProgress; it reads the log and the status the jobs leave in /var/log/vos (readable by everyone).
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"; export PATH
+APP=${VOS_SETUP_PROGRESS_APP:-/system/apps/SetupProgress}
+LIST=${VOS_APPS_FILE:-/data/firstboot/apps-selected}
+# pending: the apps list is there (it is renamed when its job is through), or the NVIDIA job is asked for, or a job works now
+pending() {
+	[ -e /var/lib/vos/nvidia-pending ] && return 0
+	[ -e "$LIST" ] && return 0
+	systemctl is-active --quiet vos-firstboot-apps.service 2>/dev/null && return 0
+	[ "$(systemctl show -p ActiveState --value vos-firstboot-apps.service vos-nvidia-firstboot.service 2>/dev/null | grep -c '^activ')" -gt 0 ] && return 0
+	return 1
+}
+[ -x "$APP" ] || exit 0
+pending || exit 0
+exec "$APP"

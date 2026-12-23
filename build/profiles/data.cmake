@@ -86,7 +86,7 @@ install(PROGRAMS data/libexec/vos-stateless-install
 install(PROGRAMS data/bin/system-help
   DESTINATION /usr/bin/)
 install(PROGRAMS data/libexec/vos-slot-lib.sh data/libexec/vos-boot-good data/libexec/vos-firstboot-apps
-  data/libexec/vos-nvidia-firstboot data/libexec/vos-restart-notice
+  data/libexec/vos-nvidia-firstboot data/libexec/vos-restart-notice data/libexec/vos-setup-progress
   DESTINATION /usr/libexec/)
 # builds the NVIDIA driver as a bundle for the running kernel (vos-nvidia-firstboot)
 install(PROGRAMS build/scripts/vos-make-nvidia-bundle.sh
@@ -97,6 +97,9 @@ install(PROGRAMS data/libexec/vos-bundle
   DESTINATION /usr/bin/)
 install(FILES data/etc/vos/upgrade.conf
   DESTINATION /etc/vos/ COMPONENT data)
+# the public half of the release key: upgrade-system checks the signed manifest against it
+install(FILES data/share/vos/upgrade/release.pub
+  DESTINATION /usr/share/vos/upgrade/ COMPONENT data)
 install(DIRECTORY DESTINATION /data)
 install(DIRECTORY DESTINATION /efi)
 
@@ -354,3 +357,11 @@ install(FILES
 	data/develop/linkcompat/libnetservices.so
 	data/develop/linkcompat/libnetwork.so
 	DESTINATION /usr/lib COMPONENT dev)
+
+# The helpers a person types by name (the rest of /usr/libexec is for the system): found on the PATH of root and of sudo.
+install(CODE "
+	file(MAKE_DIRECTORY \"\$ENV{DESTDIR}/usr/sbin\")
+	foreach(tool vos-freeze-watch vos-nvidia-enable vos-attrs-sync vos-boot-good)
+		execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink ../libexec/\${tool} \"\$ENV{DESTDIR}/usr/sbin/\${tool}\")
+	endforeach()
+")

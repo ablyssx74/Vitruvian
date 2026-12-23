@@ -17,7 +17,18 @@ APM=${VOS_APM:-/usr/bin/apm}
 STATUS=${VOS_APPS_STATUS:-/run/vos/firstboot-apps.status}
 
 log() { printf 'vos-firstboot-apps: %s\n' "$*"; }
-status() { mkdir -p "$(dirname "$STATUS")"; printf '%s\n' "$*" > "$STATUS"; }
+# the window that follows the first-start work (SetupProgress) runs as the user and cannot read /run/vos: it reads the last
+# status from here, and the log (the unit's output) beside it
+PUBLIC=${VOS_FIRSTBOOT_PUBLIC:-/var/log/vos}
+public_status() { mkdir -p "$PUBLIC" 2>/dev/null && chmod 755 "$PUBLIC" 2>/dev/null; printf '%s\n' "$1" > "$PUBLIC/firstboot.status" 2>/dev/null && chmod 644 "$PUBLIC/firstboot.status"; }
+# Started by systemd: the output goes to a log the user can read (the window SetupProgress follows it). Done here and not
+# with StandardOutput=append: systemd opens that file before anything can make its directory. A run by hand keeps its
+# output on the terminal.
+if [ -n "${INVOCATION_ID:-}" ] && [ -z "${VOS_FIRSTBOOT_NOLOG:-}" ]; then
+	mkdir -p "$PUBLIC" 2>/dev/null && chmod 755 "$PUBLIC" 2>/dev/null
+	{ : >> "$PUBLIC/firstboot.log"; } 2>/dev/null && chmod 644 "$PUBLIC/firstboot.log" 2>/dev/null && exec >> "$PUBLIC/firstboot.log" 2>&1
+fi
+status() { mkdir -p "$(dirname "$STATUS")"; printf '%s\n' "$*" > "$STATUS"; public_status "$*"; }
 
 [ -s "$LIST" ] || exit 0
 APM_RELEASES=${VOS_APM_RELEASES:-https://api.github.com/repos/ablyssx74/Ablyss_Package_Manager/releases?per_page=10}

@@ -50,6 +50,7 @@ ImageInclude("/system/apps" ${SYSTEM_APPS})
 # Installed but not in the Deskbar menu: started by the system, not users.
 set(SYSTEM_APPS_UNLISTED
 	FirstBootPrompt
+	SetupProgress
 )
 ImageInclude("/system/apps" ${SYSTEM_APPS_UNLISTED})
 

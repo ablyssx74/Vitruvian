@@ -25,3 +25,4 @@ done
 [ -x '/system/apps/hdesktop' ] && '/system/apps/hdesktop' >/dev/null 2>&1 &  # hDesktop: Start Automatically
 
 [ -x /usr/libexec/vos-restart-notice ] && /usr/libexec/vos-restart-notice >/dev/null 2>&1 &  # asks for a restart after the NVIDIA driver was installed
+[ -x /usr/libexec/vos-setup-progress ] && /usr/libexec/vos-setup-progress >/dev/null 2>&1 &  # shows the first-start work (apps, NVIDIA driver) while it is going on

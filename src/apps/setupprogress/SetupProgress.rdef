@@ -1,0 +1,15 @@
+resource app_signature "application/x-vnd.vos-SetupProgress";
+
+resource app_version {
+	major  = 1,
+	middle = 0,
+	minor  = 0,
+
+	variety = B_APPV_BETA,
+	internal = 0,
+
+	short_info = "SetupProgress",
+	long_info  = "SetupProgress ©2026 The Vitruvian Project"
+};
+
+resource app_flags B_SINGLE_LAUNCH;

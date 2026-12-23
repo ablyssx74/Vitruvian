@@ -20,7 +20,18 @@ STATUS=${VOS_NVIDIA_STATUS:-/run/vos/nvidia-firstboot.status}
 KVER=$(uname -r)
 
 log() { printf 'vos-nvidia-firstboot: %s\n' "$*"; }
-status() { mkdir -p "$(dirname "$STATUS")"; printf '%s\n' "$*" > "$STATUS"; }
+# the window that follows the first-start work (SetupProgress) runs as the user and cannot read /run/vos: it reads the last
+# status from here, and the log (the unit's output) beside it
+PUBLIC=${VOS_FIRSTBOOT_PUBLIC:-/var/log/vos}
+public_status() { mkdir -p "$PUBLIC" 2>/dev/null && chmod 755 "$PUBLIC" 2>/dev/null; printf '%s\n' "$1" > "$PUBLIC/firstboot.status" 2>/dev/null && chmod 644 "$PUBLIC/firstboot.status"; }
+# Started by systemd: the output goes to a log the user can read (the window SetupProgress follows it). Done here and not
+# with StandardOutput=append: systemd opens that file before anything can make its directory. A run by hand keeps its
+# output on the terminal.
+if [ -n "${INVOCATION_ID:-}" ] && [ -z "${VOS_FIRSTBOOT_NOLOG:-}" ]; then
+	mkdir -p "$PUBLIC" 2>/dev/null && chmod 755 "$PUBLIC" 2>/dev/null
+	{ : >> "$PUBLIC/firstboot.log"; } 2>/dev/null && chmod 644 "$PUBLIC/firstboot.log" 2>/dev/null && exec >> "$PUBLIC/firstboot.log" 2>&1
+fi
+status() { mkdir -p "$(dirname "$STATUS")"; printf '%s\n' "$*" > "$STATUS"; public_status "$*"; }
 
 has_card() {
 	for _d in /sys/bus/pci/devices/*; do
@@ -52,7 +63,21 @@ if ! { [ -f "$run" ] && [ "$(sha256sum "$run" | cut -d' ' -f1)" = "$NV_SHA256" ]
 	mkdir -p "$CACHE"
 	status "NVIDIA: downloading $NV_VER (550 MB)"
 	log "downloading NVIDIA $NV_VER"
-	curl -fL -C - --retry 3 --connect-timeout 30 -o "$run" "$NV_URL" || { log "the download failed; tried again at the next start"; status "NVIDIA: download failed"; exit 1; }
+	# the size, to tell the progress (the log gets a line every few seconds; the window shows the percentage)
+	total=$(curl -sIL --connect-timeout 30 "$NV_URL" 2>/dev/null | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -1)
+	curl -fsSL -C - --retry 3 --connect-timeout 30 -o "$run" "$NV_URL" & dl=$!
+	last=-1
+	while kill -0 "$dl" 2>/dev/null; do
+		sleep 3
+		have=$(stat -c %s "$run" 2>/dev/null || echo 0)
+		if [ "${total:-0}" -gt 0 ] 2>/dev/null; then
+			pct=$((have * 100 / total))
+			[ "$pct" = "$last" ] || { log "downloaded $((have / 1048576)) of $((total / 1048576)) MB ($pct%)"; status "NVIDIA: downloading $NV_VER: $pct%"; last=$pct; }
+		else
+			log "downloaded $((have / 1048576)) MB"
+		fi
+	done
+	wait "$dl" || { log "the download failed; tried again at the next start"; status "NVIDIA: download failed"; exit 1; }
 	[ "$(sha256sum "$run" | cut -d' ' -f1)" = "$NV_SHA256" ] || { rm -f "$run"; log "the file does not match its checksum; removed"; status "NVIDIA: bad checksum"; exit 1; }
 fi
 
@@ -60,8 +85,10 @@ W=/var/tmp/vos-nvidia-build
 rm -rf "$W"; mkdir -p "$W/out"
 status "NVIDIA: building the driver for $KVER"
 log "building the driver for $KVER"
-TMPDIR=$W vos-make-nvidia-bundle --run "$run" --syssrc "/usr/src/linux-headers-$KVER" --kver "$KVER" --vos-nvidia "$PLAN" \
-	--out "$W/out" > "$W/build.log" 2>&1 || { tail -15 "$W/build.log"; log "the build failed; see $W/build.log"; status "NVIDIA: build failed"; exit 1; }
+# the build's output goes to the log as it comes (and to $W/build.log)
+{ TMPDIR=$W vos-make-nvidia-bundle --run "$run" --syssrc "/usr/src/linux-headers-$KVER" --kver "$KVER" --vos-nvidia "$PLAN" \
+	--out "$W/out" 2>&1; echo $? > "$W/build.rc"; } | tee "$W/build.log"
+[ "$(cat "$W/build.rc" 2>/dev/null)" = 0 ] || { log "the build failed; see $W/build.log"; status "NVIDIA: build failed"; exit 1; }
 bundle=$(ls "$W/out"/*.vosbundle 2>/dev/null | head -1)
 [ -n "$bundle" ] || { log "no bundle was made"; exit 1; }
 

@@ -96,7 +96,7 @@ reconcile)
 		if [ $hit = 1 ]; then
 			mkdir -p "$REG/.pending-drop"; rm -rf "$REG/.pending-drop/$name"
 			mv "${d%/}" "$REG/.pending-drop/$name"
-			log "$name is part of the new system image; it is dropped at the next boot."
+			log "$name now comes with the new system image. Its separate copy is removed at the next boot; the app stays."
 		fi
 	done
 	exit 0 ;;
