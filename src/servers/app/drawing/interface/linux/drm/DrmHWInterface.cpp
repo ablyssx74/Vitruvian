@@ -233,6 +233,86 @@ struct ModesetGuard {
 }
 
 
+// The CRTC that drives a connector now (0: none).
+static uint32_t
+dpms_crtc_of_connector(int fd, uint32_t connector)
+{
+	drmModeConnector* conn = drmModeGetConnectorCurrent(fd, connector);
+	if (conn == NULL)
+		return 0;
+	uint32_t crtc = 0;
+	if (conn->encoder_id != 0) {
+		drmModeEncoder* encoder = drmModeGetEncoder(fd, conn->encoder_id);
+		if (encoder != NULL) {
+			crtc = encoder->crtc_id;
+			drmModeFreeEncoder(encoder);
+		}
+	}
+	drmModeFreeConnector(conn);
+	return crtc;
+}
+
+
+static uint32_t
+dpms_active_property(int fd, uint32_t crtc)
+{
+	drmModeObjectProperties* props = drmModeObjectGetProperties(fd, crtc,
+		DRM_MODE_OBJECT_CRTC);
+	if (props == NULL)
+		return 0;
+	uint32_t id = 0;
+	for (uint32_t i = 0; i < props->count_props && id == 0; i++) {
+		drmModePropertyPtr prop = drmModeGetProperty(fd, props->props[i]);
+		if (prop == NULL)
+			continue;
+		if (strcmp(prop->name, "ACTIVE") == 0)
+			id = prop->prop_id;
+		drmModeFreeProperty(prop);
+	}
+	drmModeFreeObjectProperties(props);
+	return id;
+}
+
+
+// Switches one CRTC on or off with an atomic commit. A head that goes dark
+// never sends a flip event, and nvidia-drm's blocking commit waits three
+// seconds for it ("Flip event timeout"); the legacy DPMS property is such a
+// commit. Off is therefore not waited for. \a _took gets the time it took.
+static bool
+dpms_set_crtc_active(int fd, uint32_t crtc, uint32_t activeProp, bool active,
+	bigtime_t* _took)
+{
+	if (crtc == 0 || activeProp == 0)
+		return false;
+	const bigtime_t start = system_time();
+	bool done = false;
+	for (int attempt = 0; attempt < 3 && !done; attempt++) {
+		drmModeAtomicReq* req = drmModeAtomicAlloc();
+		if (req == NULL)
+			return false;
+		drmModeAtomicAddProperty(req, crtc, activeProp, active ? 1 : 0);
+		// The last try waits (a commit still pending makes the others EBUSY).
+		uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
+		if (!active && attempt < 2)
+			flags |= DRM_MODE_ATOMIC_NONBLOCK;
+		const int ret = drmModeAtomicCommit(fd, req, flags, NULL);
+		const int err = ret == 0 ? 0 : errno;
+		drmModeAtomicFree(req);
+		if (ret == 0)
+			done = true;
+		else if (err == EBUSY)
+			snooze(20000);
+		else {
+			errno = err;
+			break;
+		}
+	}
+	if (_took != NULL)
+		*_took = system_time() - start;
+	return done;
+}
+
+
 // nvidia-drm stops flipping once an overlay plane is used, and the machine hangs
 static bool
 overlay_planes_usable(int fd)
@@ -5058,6 +5138,12 @@ DrmHWInterface::_WriteDPMS(uint32 state)
 		default: return B_BAD_VALUE;
 	}
 
+	// Atomic: the CRTCs are switched, nothing waits for a flip event that a
+	// dark head never sends. Whatever does not work falls back to the
+	// connector property below.
+	if (fAtomicSupported && fCrtcProps.active != 0 && _SetDPMSAtomic(state))
+		return B_OK;
+
 	if (fConnProps.dpms) {
 		int ret = drmModeConnectorSetProperty(fFd, dev->conn,
 			fConnProps.dpms, dpms);
@@ -5094,6 +5180,63 @@ DrmHWInterface::_WriteDPMS(uint32 state)
 
 	drmModeFreeConnector(conn);
 	return B_UNSUPPORTED;
+}
+
+
+// fModesetMutex held. Returns false when the first CRTC could not be switched
+// (the caller then uses the connector property); outputs that fail go that way
+// one by one.
+bool
+DrmHWInterface::_SetDPMSAtomic(uint32 state)
+{
+	struct modeset_dev* dev = fDev;
+	if (dev == NULL || fFd < 0)
+		return false;
+	const bool on = state == B_DPMS_ON;
+
+	bigtime_t took = 0;
+	if (!dpms_set_crtc_active(fFd, dev->crtc, fCrtcProps.active, on, &took)) {
+		fprintf(stderr, "[drm] dpms %s: atomic commit on the first CRTC "
+			"failed (%s), using the connector property\n",
+			on ? "on" : "off", strerror(errno));
+		return false;
+	}
+	fprintf(stderr, "[drm] dpms %s: crtc %u %lld us\n", on ? "on" : "off",
+		dev->crtc, (long long)took);
+
+	for (size_t i = 0; i < fOutputs.size(); i++) {
+		Output* output = fOutputs[i];
+		const uint32_t crtc = dpms_crtc_of_connector(output->fd,
+			output->rawConnector);
+		const uint32_t activeProp = dpms_active_property(output->fd, crtc);
+		bool done = false;
+		if (crtc == 0 || crtc == dev->crtc) {
+			// Nothing of its own to switch (no CRTC, or the one just done).
+			done = true;
+		} else if (dpms_set_crtc_active(output->fd, crtc, activeProp, on,
+				&took)) {
+			fprintf(stderr, "[drm] dpms %s: crtc %u %lld us\n",
+				on ? "on" : "off", crtc, (long long)took);
+			done = true;
+		}
+		if (done) {
+			output->dpms = state;
+			if (on) {
+				// Nothing was shown while it was off.
+				fDirtyMutex.Lock();
+				output->dirty.Include(BRect(0, 0,
+					output->mode.virtual_width - 1,
+					output->mode.virtual_height - 1));
+				fDirtyMutex.Unlock();
+				_Wake();
+			}
+		} else
+			_SetOutputDPMS(output, state);
+	}
+
+	fDpmsState = state;
+	_RepaintAfterDPMS();
+	return true;
 }
 
 
