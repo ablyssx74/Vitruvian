@@ -81,19 +81,26 @@ same() { # same FILE IMAGEFILE: the same content, permissions and owner
 	[ -f "$2" ] && [ ! -L "$2" ] && [ "$(stat -c %a:%u:%g "$1")" = "$(stat -c %a:%u:%g "$2")" ] && cmp -s "$1" "$2"
 }
 
+# one line for each file of an image tree: its path, size, date, permissions and owner (nothing is read)
+image_list() { find "$1" -type f -printf '%P\t%s %T@ %m %U %G\n' 2>/dev/null | LC_ALL=C sort; }
+
 sweep_copies() {
 	owned=$(mktemp) || return 0
 	cat "$DATA"/bundles/*/files > "$owned" 2>/dev/null || true
 	for layer in usr system; do
 		U=$DATA/$layer-layer/upper
 		[ -d "$U" ] || continue
-		find "$U" -type f > "$owned.list" 2>/dev/null
-		while IFS= read -r f; do
-			p=/$layer/${f#"$U"/}
-			grep -qxF -- "$p" "$owned" && continue
+		# Only a file that differs between the two images can have a stale copy, so only those are looked at: the layers
+		# can hold tens of thousands of files, the images differ in a few hundred, and the boot waits for this.
+		image_list "$OLD/$layer" > "$owned.old"
+		image_list "$NEW/$layer" > "$owned.new"
+		LC_ALL=C comm -13 "$owned.old" "$owned.new" | cut -f1 | sed "s#^#/$layer/#" > "$owned.changed"
+		# (the bundles' files are dropped here too)
+		find "$U" -type f -printf "/$layer/%P\n" 2>/dev/null | grep -xF -f "$owned.changed" | grep -vxF -f "$owned" > "$owned.list"
+		while IFS= read -r p; do
+			f=$U/${p#/"$layer"/}
 			# (an entry that only holds metadata has no content to compare)
 			getfattr -h -n trusted.overlay.metacopy "$f" >/dev/null 2>&1 && continue
-			[ -f "$NEW$p" ] || continue          # not in this image: it is the only copy that works
 			cmp -s "$f" "$NEW$p" && continue      # the running image's own content: hides nothing
 			same "$f" "$OLD$p" || continue        # not the previous image's file: the user's own, leave it
 			if [ "$MODE" = check ]; then say "stale copy: $p"
@@ -101,7 +108,7 @@ sweep_copies() {
 			fi
 		done < "$owned.list"
 	done
-	rm -f "$owned" "$owned.list"
+	rm -f "$owned" "$owned.list" "$owned.old" "$owned.new" "$owned.changed"
 }
 
 copies=0
