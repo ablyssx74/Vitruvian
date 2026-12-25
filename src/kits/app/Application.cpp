@@ -37,6 +37,8 @@
 #include <Window.h>
 
 #include <AppMisc.h>
+#include <DebuggerPrivate.h>
+#include <Server.h>
 #include <AppServerLink.h>
 #include <AutoLocker.h>
 #include <BitmapPrivate.h>
@@ -373,6 +375,8 @@ BApplication::_InitData(const char* signature, bool initGUI, status_t* _error,
 	if (be_app != NULL)
 		debugger("2 BApplication objects were created. Only one is allowed.");
 
+	__set_gui_app(initGUI);
+
 	fServerLink = new BPrivate::PortLink(-1, -1);
 	fServerAllocator = NULL;
 	fServerReadOnlyMemory = NULL;
@@ -537,7 +541,8 @@ BApplication::_InitData(const char* signature, bool initGUI, status_t* _error,
 		if (readyFdEnv != NULL && readyFdEnv[0] != '\0') {
 			int readyFd = atoi(readyFdEnv);
 			if (readyFd >= 0) {
-				write(readyFd, &fMsgPort, sizeof(port_id));
+				if (write(readyFd, &fMsgPort, sizeof(port_id)) < 0)
+					fprintf(stderr, "BApplication: cannot signal readiness\n");
 				close(readyFd);
 				unsetenv("JANUS_READY_FD");
 			}
@@ -651,6 +656,7 @@ BApplication::Quit()
 	// Delete the object, if not running only.
 	if (!fRunCalled) {
 		delete this;
+		return;
 	} else if (find_thread(NULL) != fThread) {
 // ToDo: why shouldn't we set fTerminating to true directly in this case?
 		// We are not the looper thread.
@@ -1485,7 +1491,7 @@ BApplication::_ConnectToServer()
 
 	area_id area;
 	uint8* base;
-	status = fServerAllocator->AddArea(sharedReadOnlyArea, area, base, true);
+	status = fServerAllocator->AddArea(sharedReadOnlyArea, area, base, 0, true);
 	if (status < B_OK)
 		return status;
 
@@ -1631,6 +1637,8 @@ BApplication::_ArgvReceived(BMessage* message)
 		argv = new(std::nothrow) char*[argc + 1];
 		if (argv == NULL)
 			return;
+
+		memset(argv, 0, sizeof(char*) * (argc + 1));
 
 		// copy the arguments
 		for (int32 i = 0; error == B_OK && i < argc; i++) {

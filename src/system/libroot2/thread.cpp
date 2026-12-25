@@ -328,7 +328,7 @@ void* thread_run(void* data)
 	if (ret < 0) {
 		TRACE("thread_run: NEXUS_THREAD_SPAWN failed\n");
 		delete threadData;
-		return EINVAL;
+		return (void*)(intptr_t)EINVAL;
 	}
 
 	// nexus can't read the name back, so _get_thread_info() takes it from
@@ -525,13 +525,17 @@ spawn_thread(thread_func func, const char* name, int32 priority, void* data)
 status_t
 kill_thread(thread_id thread)
 {
-	if (thread < 0)
+	if (thread <= 0)
 		return B_BAD_THREAD_ID;
 
 	if (thread == find_thread(NULL))
 		return B_NOT_ALLOWED;
 
-	status_t ret = kill_team(thread);
+	thread_info info;
+	if (get_thread_info(thread, &info) != B_OK)
+		return B_BAD_THREAD_ID;
+
+	status_t ret = kill_team(info.team);
 	return ret == B_BAD_TEAM_ID ? B_BAD_THREAD_ID : ret;
 }
 
@@ -597,7 +601,7 @@ send_data(thread_id thread, int32 code,
 	int nexus = BKernelPrivate::Team::GetNexusDescriptor();
 
 	// B_INTERRUPTED comes before anything was sent; only a kill ends
-	// Haiku's send_data().
+	// the legacy send_data().
 	struct nexus_thread_rw exchange;
 	do {
 		memset(&exchange, 0, sizeof(exchange));
@@ -623,7 +627,7 @@ receive_data(thread_id* sender, void* buffer, size_t bufferSize)
 	int nexus = BKernelPrivate::Team::GetNexusDescriptor();
 
 	// B_INTERRUPTED comes before any data arrived; only a kill ends
-	// Haiku's receive_data().
+	// the legacy receive_data().
 	struct nexus_thread_rw exchange;
 	do {
 		memset(&exchange, 0, sizeof(exchange));
@@ -909,7 +913,7 @@ wait_for_thread(thread_id id, status_t* returnCode)
 
 	int nexus = BKernelPrivate::Team::GetNexusDescriptor();
 
-	// Haiku restarts an interrupted wait_for_thread(); nexus returns
+	// The legacy API restarts an interrupted wait_for_thread(); nexus returns
 	// B_INTERRUPTED for any signal and for the freezer during suspend.
 	struct nexus_thread_waitfor_req exchange;
 	int nio;
@@ -942,6 +946,9 @@ status_t
 resume_thread(thread_id id)
 {
 	CALLED();
+
+	if (id <= 0)
+		return B_BAD_THREAD_ID;
 
 	int nexus = BKernelPrivate::Team::GetNexusDescriptor();
 	status_t ret = nexus_io(nexus, NEXUS_THREAD_RESUME, (void*)(intptr_t)id);

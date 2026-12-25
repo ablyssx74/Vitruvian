@@ -51,8 +51,8 @@ namespace BKernelPrivate {
 
 static pthread_once_t gTeamOnce = PTHREAD_ONCE_INIT;
 
-static int gNexus = -1;
-static int gNexusArea = -1;
+int gNexus = -1;
+int gNexusArea = -1;
 static int gNexusNodeMonitor = -1;
 static struct udev* gUdev = NULL;
 static pthread_mutex_t gDevicesLock = PTHREAD_MUTEX_INITIALIZER;
@@ -153,7 +153,7 @@ loaded_pid_is_detached(pid_t pid)
 }
 
 
-static void
+void
 OpenNexusDevices()
 {
 	pthread_mutex_lock(&gDevicesLock);
@@ -300,26 +300,6 @@ Team::InitTeam()
 
 
 int
-Team::GetNexusDescriptor()
-{
-	if (gNexus == -1)
-		OpenNexusDevices();
-
-	return gNexus;
-}
-
-
-int
-Team::GetAreaDescriptor()
-{
-	if (gNexusArea == -1)
-		OpenNexusDevices();
-
-	return gNexusArea;
-}
-
-
-int
 Team::GetVRefDescriptor(dev_t* dev)
 {
 	if (gNexusNodeMonitor == -1 || gNexus == -1)
@@ -367,14 +347,14 @@ int32
 Team::GetCPUCount()
 {
 	int32 cpuCount = (int32)sysconf(_SC_NPROCESSORS_ONLN);
-	return (cpuCount > 0) ? cpuCount : 1;	
+	return (cpuCount > 0) ? cpuCount : 1;
 }
 
 
 void
 Team::ReinitChildAtFork()
 {
-	// Reset tid cache before find_thread(NULL) — parent's stale tid must not persist.
+	// The parent's cached tid is stale in the child.
 	ResetCachedThreadId();
 
 	TRACE("ReinitChildAtFork()\n");
@@ -540,7 +520,10 @@ Team::LoadImage(int32 argc, const char** argv, const char** envp,
 			if (statusPipe[1] >= 0) {
 				signal(SIGPIPE, SIG_IGN);
 				status_t status = id;
-				write(statusPipe[1], &status, sizeof(status));
+				if (write(statusPipe[1], &status, sizeof(status))
+						!= (ssize_t)sizeof(status)) {
+					fprintf(stderr, "load_image child: status write failed\n");
+				}
 			}
 			fprintf(stderr, "load_image child: nexus park failed (%d)\n",
 				(int)id);
@@ -566,7 +549,10 @@ Team::LoadImage(int32 argc, const char** argv, const char** envp,
 			// launch); the write must not kill us before the log line
 			signal(SIGPIPE, SIG_IGN);
 			status_t status = -execErrno;
-			write(statusPipe[1], &status, sizeof(status));
+			if (write(statusPipe[1], &status, sizeof(status))
+					!= (ssize_t)sizeof(status)) {
+				fprintf(stderr, "load_image child: status write failed\n");
+			}
 		}
 
 		fprintf(stderr, "load_image child: exec failed for '%s': %s\n",
@@ -668,7 +654,7 @@ _get_team_usage_info(team_id team, int32 who, team_usage_info* info, size_t size
 			while ((entry = readdir(tasks)) != NULL) {
 				if (entry->d_name[0] < '0' || entry->d_name[0] > '9')
 					continue;
-				char name[64];
+				char name[272];
 				snprintf(name, sizeof(name), "%s/schedstat", entry->d_name);
 				unsigned long long ns;
 				if (proc_read_schedstat(dirfd(tasks), name, &ns)) {
@@ -691,9 +677,11 @@ _get_team_usage_info(team_id team, int32 who, team_usage_info* info, size_t size
 status_t
 kill_team(team_id team)
 {
-	int err = kill((pid_t) team, SIGKILL);
-	if (err < 0)
+	if (team <= 0)
 		return B_BAD_TEAM_ID;
+
+	if (kill((pid_t)team, SIGKILL) < 0)
+		return errno == EPERM ? B_NOT_ALLOWED : B_BAD_TEAM_ID;
 
 	return B_OK;
 }
@@ -718,7 +706,7 @@ _get_team_info(team_id id, team_info* info, size_t size)
 	if (id < 0 || info == NULL || size != sizeof(team_info))
 		return B_BAD_VALUE;
 
-	// id==0 means "current team" in Haiku — resolve before any /proc checks
+	// id==0 means the current team; resolve it before any /proc checks.
 	if (id == 0)
 		id = getpid();
 

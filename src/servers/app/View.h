@@ -115,7 +115,7 @@ public:
 			void			FindViews(uint32 flags, BObjectList<View>& list,
 								int32& left);
 
-			bool			HasView(View* view);
+			bool			HasView(View* view) const;
 			View*			ViewAt(const BPoint& where);
 
 public:
@@ -196,7 +196,6 @@ public:
 
 			void			UpdateOverlay();
 
-			void			MarkBackgroundDirty();
 			bool			IsBackgroundDirty() const
 								{ return fBackgroundDirty; }
 

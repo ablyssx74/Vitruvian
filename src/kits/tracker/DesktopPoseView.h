@@ -57,8 +57,8 @@ public:
 
 	static EntryListBase* InitDesktopDirentIterator(BPoseView*, const entry_ref*);
 
-	void StartSettingsWatch();
-	void StopSettingsWatch();
+	void StartSettingsWatch() const;
+	void StopSettingsWatch() const;
 
 protected:
 	virtual EntryListBase* InitDirentIterator(const entry_ref*);
@@ -73,6 +73,7 @@ protected:
 	virtual bool Represents(const entry_ref*) const;
 
 	void AdaptToVolumeChange(BMessage*);
+	void _RegisterSettingsWatch();
 	void AdaptToDesktopIntegrationChange(BMessage*);
 	void AdaptToBackgroundColorChange();
 

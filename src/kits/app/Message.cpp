@@ -592,11 +592,14 @@ BMessage::operator=(const BMessage& other)
 
 	_Clear();
 
+	what = other.what;
+	if (other.fHeader == NULL) {
+		_InitHeader();
+		return *this;
+	}
+
 	fHeader = (message_header*)malloc(sizeof(message_header));
 	if (fHeader == NULL)
-		return *this;
-
-	if (other.fHeader == NULL)
 		return *this;
 
 	memcpy(fHeader, other.fHeader, sizeof(message_header));
@@ -772,6 +775,7 @@ BMessage::_InitCommon(bool initHeader)
 	fArchivingPointer = NULL;
 	fVrefTickets = NULL;
 	fSenderUid = (uid_t)-1;
+	fSenderTeam = -1;
 
 	if (initHeader)
 		return _InitHeader();
@@ -1746,6 +1750,17 @@ BMessage::_ValidateMessage()
 				|| nameLen > fHeader->data_size - offset
 				|| dataSize > fHeader->data_size - offset - nameLen)
 			goto corrupt;
+
+		// The name is a C string, the count describes the data.
+		if (fData == NULL || fData[offset + nameLen - 1] != '\0')
+			goto corrupt;
+		if (field->count > 0) {
+			if ((field->flags & FIELD_FLAG_FIXED_SIZE) != 0) {
+				if (dataSize % field->count != 0)
+					goto corrupt;
+			} else if ((uint64)field->count * sizeof(uint32) > dataSize)
+				goto corrupt;
+		}
 	}
 
 	return B_OK;
@@ -2631,8 +2646,8 @@ void
 BMessage::_StaticCacheCleanup()
 {
 	DEBUG_FUNCTION_ENTER2;
-	delete sMsgCache;
-	sMsgCache = NULL;
+	// Loopers may still free messages while the process exits, so the
+	// cache stays alive until the address space goes away.
 }
 
 

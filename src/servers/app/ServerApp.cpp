@@ -51,6 +51,7 @@
 #include "BitmapManager.h"
 #include "CursorManager.h"
 #include "CursorSet.h"
+#include "AddOnPath.h"
 #include "Desktop.h"
 #include "DecorManager.h"
 #include "DrawingEngine.h"
@@ -66,8 +67,10 @@
 #include "ServerConfig.h"
 #include "ServerCursor.h"
 #include "ServerPicture.h"
+#include "SenderCheck.h"
 #include "ServerTokenSpace.h"
 #include "ServerWindow.h"
+#include <NexusNamespace.h>
 #include <SwapChain.h>
 #include "Window.h"
 
@@ -87,6 +90,20 @@
 #endif
 
 using std::nothrow;
+
+static const int32 kMaxStringCount = 1 << 16;
+static const int64 kMaxGlyphBytes = 1 << 20;
+
+
+// Counts and sizes of glyph requests come from the client. Every character
+// takes at least one byte.
+static bool
+valid_glyph_counts(int64 numChars, int64 numBytes)
+{
+	return numChars >= 0 && numBytes >= 0 && numChars <= numBytes
+		&& numBytes <= kMaxGlyphBytes;
+}
+
 
 
 // Puts the buffers shown on planes into a screen read.
@@ -149,6 +166,7 @@ ServerApp::ServerApp(Desktop* desktop, port_id clientReplyPort,
 	fMessagePort = create_port(DEFAULT_MONITOR_PORT_SIZE, name);
 	if (fMessagePort < B_OK)
 		return;
+	_kern_port_set_visible(fMessagePort, 1);
 
 	fLink.SetSenderPort(fClientReplyPort);
 	fLink.SetReceiverPort(fMessagePort);
@@ -541,6 +559,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 	switch (code) {
 		case AS_REGISTER_INPUT_SERVER:
 		{
+			if (!sender_is_input_server(link.SenderTeam())) {
+				syslog(LOG_WARNING, "app_server: input_server registration "
+					"from team %d rejected\n", (int)link.SenderTeam());
+				break;
+			}
+
 			EventStream* stream
 				= new(std::nothrow) InputServerStream(fHandlerMessenger);
 			if (stream != NULL
@@ -716,8 +740,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			BString path;
 			status_t error = B_ERROR;
 			if (link.ReadString(path) == B_OK) {
-				LockedDesktopSettings settings(fDesktop);
-				error = settings.SetControlLook(path.String());
+				if (path.Length() == 0
+					|| is_add_on_path_allowed(path.String(), "control_look")) {
+					LockedDesktopSettings settings(fDesktop);
+					error = settings.SetControlLook(path.String());
+				} else
+					error = B_NOT_ALLOWED;
 			}
 
 			fLink.StartMessage(error);
@@ -1762,6 +1790,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
+			if (offset >= fontAreaInfo.size) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				delete_area(fontAreaCloneID);
+				break;
+			}
+
 			size_t fontMemorySize = fontAreaInfo.size - offset;
 
 			if (size == 0)
@@ -2206,8 +2241,14 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				size = 0.0f;
 			}
 
+			if (numStrings < 0 || numStrings > kMaxStringCount) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				break;
+			}
+
 			BStackOrHeapArray<float, 64> widthArray(numStrings);
-			BStackOrHeapArray<int32, 64> lengthArray(numStrings);
+			BStackOrHeapArray<size_t, 64> lengthArray(numStrings);
 			BStackOrHeapArray<char*, 64> stringArray(numStrings);
 			if (!widthArray.IsValid() || !lengthArray.IsValid()
 				|| !stringArray.IsValid()) {
@@ -2215,11 +2256,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				fLink.Flush();
 				break;
 			}
+			memset(stringArray, 0, numStrings * sizeof(char*));
+			memset(lengthArray, 0, numStrings * sizeof(size_t));
 
 			for (int32 i = 0; i < numStrings; i++) {
 				// This version of ReadString allocates the strings, we free
 				// them below
-				link.ReadString(&stringArray[i], (size_t *)&lengthArray[i]);
+				link.ReadString(&stringArray[i], &lengthArray[i]);
 			}
 
 			ServerFont font;
@@ -2232,7 +2275,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				font.SetSpacing(spacing);
 
 				for (int32 i = 0; i < numStrings; i++) {
-					if (!stringArray[i] || lengthArray[i] <= 0)
+					if (!stringArray[i] || lengthArray[i] == 0)
 						widthArray[i] = 0.0;
 					else {
 						widthArray[i] = font.StringWidth(stringArray[i],
@@ -2519,7 +2562,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<int32>(&numChars);
 			link.Read<int32>(&numBytes);
 
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			if (!valid_glyph_counts(numChars, numBytes)) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				break;
+			}
+
+			BStackOrHeapArray<char, 256> charArray(numBytes + 4);
 			BStackOrHeapArray<BShape*, 64> shapes(numChars);
 			if (!charArray.IsValid() || !shapes.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2528,6 +2577,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+			memset(charArray + numBytes, 0, 4);
+				// the glyph walkers must find a terminator
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -2577,7 +2628,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<int32>(&numChars);
 			link.Read<int32>(&numBytes);
 
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			if (!valid_glyph_counts(numChars, numBytes)) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				break;
+			}
+
+			BStackOrHeapArray<char, 256> charArray(numBytes + 4);
 			BStackOrHeapArray<bool, 256> hasArray(numChars);
 			if (!charArray.IsValid() || !hasArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2586,6 +2643,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+			memset(charArray + numBytes, 0, 4);
+				// the glyph walkers must find a terminator
 
 			bool useFallbacks;
 			link.Read<bool>(&useFallbacks);
@@ -2630,7 +2689,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			uint32 numBytes;
 			link.Read<uint32>(&numBytes);
 
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			if (!valid_glyph_counts(numChars, numBytes)) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				break;
+			}
+
+			BStackOrHeapArray<char, 256> charArray(numBytes + 4);
 			BStackOrHeapArray<edge_info, 64> edgeArray(numChars);
 			if (!charArray.IsValid() || !edgeArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2639,6 +2704,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+			memset(charArray + numBytes, 0, 4);
+				// the glyph walkers must find a terminator
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -2704,7 +2771,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			uint32 numBytes;
 			link.Read<uint32>(&numBytes);
 
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			if (!valid_glyph_counts(numChars, numBytes)) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				break;
+			}
+
+			BStackOrHeapArray<char, 256> charArray(numBytes + 4);
 			BStackOrHeapArray<BPoint, 64> escapements(numChars);
 			BPoint* offsets = NULL;
 			if (wantsOffsets)
@@ -2719,6 +2792,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+			memset(charArray + numBytes, 0, 4);
+				// the glyph walkers must find a terminator
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -2795,7 +2870,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			uint32 numBytes;
 			link.Read<uint32>(&numBytes);
 
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			if (!valid_glyph_counts(numChars, numBytes)) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				break;
+			}
+
+			BStackOrHeapArray<char, 256> charArray(numBytes + 4);
 			BStackOrHeapArray<float, 64> escapements(numChars);
 			if (!charArray.IsValid() || !escapements.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2804,6 +2885,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+			memset(charArray + numBytes, 0, 4);
+				// the glyph walkers must find a terminator
 
 			// figure out escapements
 
@@ -2884,7 +2967,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			uint32 numBytes;
 			link.Read<uint32>(&numBytes);
 
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			if (!valid_glyph_counts(numChars, numBytes)) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				break;
+			}
+
+			BStackOrHeapArray<char, 256> charArray(numBytes + 4);
 			BStackOrHeapArray<BRect, 64> rectArray(numChars);
 			if (!charArray.IsValid() || !rectArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2893,6 +2982,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+			memset(charArray + numBytes, 0, 4);
+				// the glyph walkers must find a terminator
 
 			// figure out escapements
 
@@ -2964,8 +3055,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<uint32>(&flags);
 			link.Read<font_metric_mode>(&mode);
 
-			int32 numStrings;
+			int32 numStrings = 0;
 			link.Read<int32>(&numStrings);
+			if (numStrings < 0 || numStrings > kMaxStringCount) {
+				fLink.StartMessage(B_BAD_VALUE);
+				fLink.Flush();
+				break;
+			}
 
 			BStackOrHeapArray<escapement_delta, 64> deltaArray(numStrings);
 			BStackOrHeapArray<char*, 64> stringArray(numStrings);
@@ -2977,6 +3073,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				fLink.Flush();
 				break;
 			}
+			memset(stringArray, 0, numStrings * sizeof(char*));
+			memset(lengthArray, 0, numStrings * sizeof(size_t));
 
 			for (int32 i = 0; i < numStrings; i++) {
 				// This version of ReadString allocates the strings, we free

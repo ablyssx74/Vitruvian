@@ -8,6 +8,8 @@
  */
 
 #include "Registrar.h"
+#include "SenderCheck.h"
+
 
 #include <dirent.h>
 #include <limits.h>
@@ -35,6 +37,7 @@
 #include <system_info.h>
 
 #include <kernel/util/KMessage.h>
+#include <NexusNamespace.h>
 
 
 #include "AuthenticationManager.h"
@@ -133,6 +136,8 @@ Registrar::Registrar(status_t* _error)
 	fBatteryActed(false)
 {
 	FUNCTION_START();
+
+	_kern_port_set_visible(find_port(B_REGISTRAR_PORT_NAME), 1);
 
 	set_thread_priority(find_thread(NULL), B_NORMAL_PRIORITY + 1);
 }
@@ -294,17 +299,6 @@ Registrar::QuitRequested()
 }
 
 
-/*!	\brief Returns the registrar's event queue.
-	\return The registrar's event queue.
-*/
-EventQueue*
-Registrar::GetEventQueue() const
-{
-	return fEventQueue;
-}
-
-
-
 /*!	\brief Returns the Registrar application object.
 	\return The Registrar application object.
 */
@@ -318,6 +312,9 @@ Registrar::App()
 void
 Registrar::_MessageReceived(BMessage *message)
 {
+	if (!sender_is_trusted(message))
+		return;
+
 	switch (message->what) {
 		case kMsgRosterSanityCheck:
 			fRoster->CheckSanity();
@@ -573,7 +570,7 @@ Registrar::_CreateShutdownProcess(BMessage *request)
 	\param request The request to be handled.
 */
 void
-Registrar::_HandleIsShutDownInProgress(BMessage *request)
+Registrar::_HandleIsShutDownInProgress(BMessage *request) const
 {
 	BMessage reply(B_REG_SUCCESS);
 	reply.AddBool("in-progress", fShutdownProcess != NULL);
@@ -622,7 +619,7 @@ Registrar::_HandleRequestSleep(BMessage *request)
 	Replies with "available" for the requested sleep kind.
 */
 void
-Registrar::_HandleIsSleepAvailable(BMessage *request)
+Registrar::_HandleIsSleepAvailable(BMessage *request) const
 {
 	const char* which = NULL;
 	if (request->FindString("sleep", &which) != B_OK || which == NULL) {
@@ -828,7 +825,7 @@ notify_apps(void* data)
 
 
 void
-Registrar::_NotifySleep(bigtime_t deadline)
+Registrar::_NotifySleep(bigtime_t deadline) const
 {
 	SleepNotifier* notifier = new(std::nothrow) SleepNotifier;
 	if (notifier == NULL)
@@ -1121,7 +1118,7 @@ sleep_lock_thread(void* data)
 	forever on a reply that cannot come.
 */
 bool
-Registrar::_RequestScreenLockAsync(bool automatic, int32 cycle)
+Registrar::_RequestScreenLockAsync(bool automatic, int32 cycle) const
 {
 	SleepLockRequest* request = new(std::nothrow) SleepLockRequest;
 	if (request == NULL)
@@ -1145,7 +1142,7 @@ Registrar::_RequestScreenLockAsync(bool automatic, int32 cycle)
 	already locked.
 */
 void
-Registrar::_RequestScreenLockForSleep()
+Registrar::_RequestScreenLockForSleep() const
 {
 	if (!_RequestScreenLockAsync(true, fSleepCycle)
 		&& fLogindBridge != NULL) {
@@ -1156,7 +1153,7 @@ Registrar::_RequestScreenLockForSleep()
 
 
 void
-Registrar::_HandleLogindSessionLock(BMessage* /*message*/)
+Registrar::_HandleLogindSessionLock(BMessage* /*message*/) const
 {
 	// loginctl lock-session: not automatic, so autologin users lock too.
 	_RequestScreenLockAsync(false, -1);
@@ -1176,7 +1173,7 @@ Registrar::_HandleLogindSessionLock(BMessage* /*message*/)
 int
 main()
 {
-	// stdout/stderr redirected to /var/log/registrar.log; unbuffer so
+	// stdout/stderr go to the journal; unbuffer so
 	// timing traces reflect reality instead of stdio buffer flush events.
 	setvbuf(stdout, NULL, _IONBF, 0);
 	setvbuf(stderr, NULL, _IONBF, 0);

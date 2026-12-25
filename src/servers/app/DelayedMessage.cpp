@@ -76,9 +76,6 @@ public:
 
 			status_t			ScheduleMessage	(DelayedMessage& message);
 
-			int32				CountDelayedMessages() const;
-			int64				CountSentMessages() const;
-
 private:
 			void				_MessageLoop();
 			int32				_SendDelayedMessages();
@@ -721,22 +718,8 @@ DelayedMessageSender::ScheduleMessage(DelayedMessage& message)
 		return B_OK;
 	}
 
+	delete scheduled;
 	return B_ERROR;
-}
-
-
-int32
-DelayedMessageSender::CountDelayedMessages() const
-{
-	BAutolock _(fLock);
-	return fMessages.CountItems();
-}
-
-
-int64
-DelayedMessageSender::CountSentMessages() const
-{
-	return atomic_get64(&fSentCount);
 }
 
 

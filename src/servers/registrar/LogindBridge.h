@@ -22,7 +22,7 @@ static const uint32 kMsgLogindSleepRefused       = 'lSlR';
 static const uint32 kMsgLogindSessionLock        = 'lSnL';
 static const uint32 kMsgLogindSessionUnlock      = 'lSnU';
 
-// Field: "active" (bool) — true = about to happen, false = resume.
+// Field: "active" (bool): true = about to happen, false = resume.
 // Field: "type" (string, optional), from PrepareForShutdownWithMetadata:
 // "poweroff", "reboot", "halt", "kexec", "soft-reboot", ...
 
@@ -69,7 +69,7 @@ private:
 	status_t		_AcquireBlockSleepInhibit();
 	void			_ReleaseBlockSleepInhibit();
 	void			_UpdateSleepAvailability();
-	bool			_CanSleep(void* bus, const char* method);
+	bool			_CanSleep(void* bus, const char* method) const;
 	status_t		_RequestSleep(const char* method);
 	void			_ProcessPendingSleep();
 

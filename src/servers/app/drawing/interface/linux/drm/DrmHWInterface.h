@@ -422,10 +422,11 @@ public:
 	virtual	void				OnSeatEnabled();
 	virtual	void				OnSeatDisabled();
 
-			status_t			CreateLease(uint32_t* connectors, int connCount,
-									uint32_t* crtcs, int crtcCount,
-									int* leaseFd);
-			void				RevokeLease(int leaseFd);
+			// dma-buf import for zero-copy client buffers; the returned
+			// buffer is scanout capable but not CPU mapped
+			status_t			ImportDmaBuf(int dmaBufFd, uint32 fourcc,
+									uint32 width, uint32 height,
+									uint32 stride, DrmBuffer** _buffer);
 
 	virtual	overlay_token		AcquireOverlayChannel();
 	virtual	void				ReleaseOverlayChannel(overlay_token token);

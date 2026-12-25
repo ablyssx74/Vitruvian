@@ -56,6 +56,9 @@ All rights reserved.
 #include "TrackerString.h"
 
 
+static const uint32 kRegisterSettingsWatch = 'Drsw';
+
+
 //	#pragma mark - DesktopPoseView
 
 
@@ -96,6 +99,10 @@ DesktopPoseView::MessageReceived(BMessage* message)
 			_inherited::MessageReceived(message);
 			break;
 		}
+
+		case kRegisterSettingsWatch:
+			_RegisterSettingsWatch();
+			break;
 
 		case B_RESTORE_BACKGROUND_IMAGE:
 		{
@@ -238,21 +245,33 @@ DesktopPoseView::Represents(const entry_ref* ref) const
 
 
 void
-DesktopPoseView::StartSettingsWatch()
+DesktopPoseView::StartSettingsWatch() const
 {
-	TTracker* tracker = dynamic_cast<TTracker*>(be_app);
-	if (tracker != NULL && tracker->LockLooper()) {
-		tracker->StartWatching(this, kShowDisksIconChanged);
-		tracker->StartWatching(this, kVolumesOnDesktopChanged);
-		tracker->StartWatching(this, kDesktopIntegrationChanged);
-		tracker->StartWatching(this, kSnapToGridChanged);
-		tracker->UnlockLooper();
-	}
+	// The observer list keeps a messenger to this view: register from the
+	// window's own thread, once the window is running.
+	BWindow* window = Window();
+	if (window != NULL)
+		window->PostMessage(kRegisterSettingsWatch,
+			const_cast<DesktopPoseView*>(this));
 }
 
 
 void
-DesktopPoseView::StopSettingsWatch()
+DesktopPoseView::_RegisterSettingsWatch()
+{
+	// The application is locked while its constructor waits for this
+	// window; the application thread registers the observer itself.
+	if (be_app == NULL)
+		return;
+
+	BMessage request(kWatchDesktopSettings);
+	request.AddMessenger("target", BMessenger(this));
+	be_app->PostMessage(&request);
+}
+
+
+void
+DesktopPoseView::StopSettingsWatch() const
 {
 	TTracker* tracker = dynamic_cast<TTracker*>(be_app);
 	if (tracker != NULL && tracker->LockLooper()) {

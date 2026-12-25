@@ -7,7 +7,10 @@
 
 #include "InitializeJob.h"
 
+#include <string.h>
 #include <strings.h>
+
+#include <driver_settings.h>
 
 #include <ddm_userland_interface_defs.h>
 #include <syscalls.h>
@@ -79,6 +82,45 @@ InitializeJob::SetPlanMetadata(bool isDevice, const char* role,
 }
 
 
+// The format record takes its options as key/value pairs, and the
+// driver-settings string the panel builds is the only channel that carries
+// them this far. "name" already travelled as the format label; the btrfs
+// feature keys are renamed to the plan keys the helper reads.
+static void
+add_parameter_options(const char* parameters, BMessage& options)
+{
+	if (parameters == NULL || parameters[0] == '\0')
+		return;
+
+	void* handle = parse_driver_settings_string(parameters);
+	if (handle == NULL)
+		return;
+
+	const driver_settings* settings = get_driver_settings(handle);
+	if (settings != NULL) {
+		for (int i = 0; i < settings->parameter_count; i++) {
+			const driver_parameter* parameter
+				= &settings->parameters[i];
+			if (parameter == NULL || parameter->name == NULL
+				|| strcmp(parameter->name, "name") == 0) {
+				continue;
+			}
+			const char* key = parameter->name;
+			if (strcmp(key, "compress") == 0)
+				key = "btrfs_compress";
+			else if (strcmp(key, "raid") == 0)
+				key = "btrfs_raid";
+			for (int j = 0; j < parameter->value_count; j++) {
+				if (parameter->values[j] != NULL)
+					options.AddString(key, parameter->values[j]);
+			}
+		}
+	}
+
+	unload_driver_settings(handle);
+}
+
+
 // AddToPlan
 status_t
 InitializeJob::AddToPlan(PartitionPlanBuilder& plan, const BString& opID,
@@ -117,7 +159,10 @@ InitializeJob::AddToPlan(PartitionPlanBuilder& plan, const BString& opID,
 	else if (strcasecmp(fDiskSystem, "linux-swap") == 0)
 		filesystem = "swap";
 
+	BMessage options(fOptions);
+	add_parameter_options(fParameters, options);
+
 	plan.AddFormat(opID.String(), targetRef.String(), filesystem, fName,
-		fRole.String(), &fOptions);
+		fRole.String(), &options);
 	return B_OK;
 }

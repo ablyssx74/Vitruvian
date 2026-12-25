@@ -43,6 +43,7 @@
 #include "RegistrarDefs.h"
 #include "RosterAppInfo.h"
 #include "RosterSettingsCharStream.h"
+#include "SenderCheck.h"
 
 using std::nothrow;
 using namespace BPrivate;
@@ -99,6 +100,28 @@ get_default_roster_settings_path(BPath& path, bool createDirectory)
 		error = path.Append("RosterSettings");
 
 	return path.Path();
+}
+
+
+/*! \brief Maps the file name a client sends to a file in the registrar's own
+	settings directory; anything that names another place is refused.
+*/
+static status_t
+client_settings_path(const char* name, BPath& path)
+{
+	if (name == NULL || name[0] == '\0' || strchr(name, '/') != NULL
+		|| strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+		return B_BAD_VALUE;
+	}
+
+	status_t error = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+	if (error == B_OK)
+		error = path.Append("system/registrar");
+	if (error == B_OK)
+		error = create_directory(path.Path(), 0777);
+	if (error == B_OK)
+		error = path.Append(name);
+	return error;
 }
 
 
@@ -335,6 +358,9 @@ TRoster::HandleCompleteRegistration(BMessage* request)
 	if (fShuttingDown)
 		error = B_SHUTTING_DOWN;
 
+	if (error == B_OK && BMessage::Private(request).SenderTeam() != team)
+		error = B_NOT_ALLOWED;
+
 	// check the parameters
 	// port
 	if (error == B_OK && port < 0)
@@ -500,6 +526,9 @@ TRoster::HandleRemoveApp(BMessage* request)
 	error = request->FindInt32("team", &team);
 	PRINT("team: %" B_PRId32 "\n", team);
 
+	if (error == B_OK && !sender_may_act_for_team(request, team))
+		error = B_NOT_ALLOWED;
+
 	// remove the app
 	if (error == B_OK) {
 		if (RosterAppInfo* info = fRegisteredApps.InfoFor(team)) {
@@ -632,7 +661,7 @@ TRoster::HandleSetSignature(BMessage* request)
 	if (error == B_OK) {
 		if (RosterAppInfo* info = fRegisteredApps.InfoFor(team)) {
 			if (hasSignature)
-				strcpy(info->signature, signature);
+				strlcpy(info->signature, signature, sizeof(info->signature));
 			if (hasFlags)
 				info->flags = flags;
 		} else
@@ -775,6 +804,8 @@ TRoster::HandleUpdateActiveApp(BMessage* request)
 	team_id team;
 	if (request->FindInt32("team", &team) != B_OK)
 		error = B_BAD_VALUE;
+	if (error == B_OK && !sender_is_app_server(request))
+		error = B_NOT_ALLOWED;
 
 	// activate the app
 	if (error == B_OK) {
@@ -911,6 +942,7 @@ TRoster::HandleStartWatching(BMessage* request)
 	if (error == B_OK) {
 		Watcher* watcher = new(nothrow) EventMaskWatcher(target, events);
 		if (watcher) {
+			watcher->SetTeam(BMessage::Private(request).SenderTeam());
 			if (!fWatchingService.AddWatcher(watcher)) {
 				error = B_NO_MEMORY;
 				delete watcher;
@@ -949,8 +981,13 @@ TRoster::HandleStopWatching(BMessage* request)
 		error = B_BAD_VALUE;
 	// remove the watcher
 	if (error == B_OK) {
-		if (!fWatchingService.RemoveWatcher(target))
+		Watcher* watcher = fWatchingService.WatcherFor(target);
+		if (watcher == NULL)
 			error = B_BAD_VALUE;
+		else if (!sender_may_act_for_team(request, watcher->Team()))
+			error = B_NOT_ALLOWED;
+		else
+			fWatchingService.RemoveWatcher(target);
 	}
 	// reply to the request
 	if (error == B_OK) {
@@ -1131,9 +1168,12 @@ TRoster::HandleLoadRecentLists(BMessage* request)
 	const char* filename;
 	BMessage reply(B_REG_RESULT);
 
+	BPath settingsPath;
 	status_t error = request->FindString("filename", &filename);
 	if (!error)
-		error = _LoadRosterSettings(filename);
+		error = client_settings_path(filename, settingsPath);
+	if (!error)
+		error = _LoadRosterSettings(settingsPath.Path());
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1156,9 +1196,12 @@ TRoster::HandleSaveRecentLists(BMessage* request)
 	const char* filename;
 	BMessage reply(B_REG_RESULT);
 
+	BPath settingsPath;
 	status_t error = request->FindString("filename", &filename);
 	if (!error)
-		error = _SaveRosterSettings(filename);
+		error = client_settings_path(filename, settingsPath);
+	if (!error)
+		error = _SaveRosterSettings(settingsPath.Path());
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1301,6 +1344,7 @@ TRoster::RemoveApp(RosterAppInfo* info)
 		if (fRegisteredApps.RemoveInfo(info)) {
 			if (fPidWatcher != NULL)
 				fPidWatcher->Remove(info->team);
+			fWatchingService.RemoveWatchersOfTeam(info->team);
 			if (info->state == APP_STATE_REGISTERED) {
 				info->state = APP_STATE_UNREGISTERED;
 				_AppRemoved(info);
@@ -1609,7 +1653,7 @@ TRoster::_AppActivated(RosterAppInfo* info)
 	\param info The RosterAppInfo of the deactivated application.
 */
 void
-TRoster::_AppDeactivated(RosterAppInfo* info)
+TRoster::_AppDeactivated(RosterAppInfo* info) const
 {
 	if (info != NULL && info->state == APP_STATE_REGISTERED) {
 		// send B_APP_ACTIVATED to the app
@@ -1890,18 +1934,24 @@ TRoster::_HandleGetRecentEntries(BMessage* request)
 		if (!typeError)
 			typeError = typeFound == B_STRING_TYPE ? B_OK : B_BAD_TYPE;
 		if (!typeError) {
-			fileTypes = new(nothrow) char*[fileTypesCount];
+			fileTypes = new(nothrow) char*[fileTypesCount]();
 			typeError = fileTypes ? B_OK : B_NO_MEMORY;
 		}
 		if (!typeError) {
 			for (int i = 0; !error && i < fileTypesCount; i++) {
 				const char* type;
 				if (request->FindString("file type", i, &type) == B_OK) {
+					if (strlen(type) >= B_MIME_TYPE_LENGTH) {
+						error = B_BAD_VALUE;
+						break;
+					}
 					fileTypes[i] = new(nothrow) char[B_MIME_TYPE_LENGTH];
 					error = fileTypes[i] ? B_OK : B_NO_MEMORY;
 						// Yes, I do mean to use "error" here, not "typeError"
-					BPrivate::Storage::to_lower(type, fileTypes[i]);
-						// Types are expected to be lowercase
+					if (error == B_OK) {
+						BPrivate::Storage::to_lower(type, fileTypes[i]);
+							// Types are expected to be lowercase
+					}
 				}
 			}
 		}
@@ -1910,10 +1960,13 @@ TRoster::_HandleGetRecentEntries(BMessage* request)
 	if (!error) {
 		const char* sig;
 		error = request->FindString("app sig", &sig);
+		if (!error && strlen(sig) >= B_MIME_TYPE_LENGTH)
+			error = B_BAD_VALUE;
 		if (!error) {
 			appSig = new(nothrow) char[B_MIME_TYPE_LENGTH];
 			error = appSig ? B_OK : B_NO_MEMORY;
-			BPrivate::Storage::to_lower(sig, appSig);
+			if (error == B_OK)
+				BPrivate::Storage::to_lower(sig, appSig);
 		} else if (error == B_NAME_NOT_FOUND)
 			error = B_OK;
 	}

@@ -88,6 +88,29 @@ session_owner()
 }
 
 
+// Root and the session owner may change or read the automounter settings.
+static bool
+sender_is_privileged(BMessage* message)
+{
+	uid_t sender = message->SenderUid();
+	if (sender == (uid_t)-1)
+		return false;
+	return sender == 0 || sender == session_owner();
+}
+
+
+static void
+deny_request(BMessage* message)
+{
+	if (!message->IsSourceWaiting())
+		return;
+
+	BMessage reply(B_REPLY);
+	reply.AddInt32("error", B_PERMISSION_DENIED);
+	message->SendReply(&reply);
+}
+
+
 class MountVisitor : public BDiskDeviceVisitor {
 public:
 								MountVisitor(mount_mode normalMode,
@@ -476,6 +499,11 @@ AutoMounter::MessageReceived(BMessage* message)
 
 		case kSetAutomounterParams:
 		{
+			if (!sender_is_privileged(message)) {
+				deny_request(message);
+				break;
+			}
+
 			bool rescanNow = false;
 			message->FindBool("rescanNow", &rescanNow);
 
@@ -490,6 +518,11 @@ AutoMounter::MessageReceived(BMessage* message)
 
 		case kGetAutomounterParams:
 		{
+			if (!sender_is_privileged(message)) {
+				deny_request(message);
+				break;
+			}
+
 			BMessage reply;
 			_GetSettings(&reply);
 			message->SendReply(&reply);
@@ -497,7 +530,14 @@ AutoMounter::MessageReceived(BMessage* message)
 		}
 
 		case kMountAllNow:
-			_MountVolumes(kAllVolumes, kAllVolumes);
+			if (!sender_is_privileged(message)) {
+				deny_request(message);
+				break;
+			}
+
+			// No mount flags dialog inside the looper: use the stored
+			// flags, defaulting to a plain mount.
+			_MountVolumes(kAllVolumes, kAllVolumes, true);
 			break;
 
 		case B_DEVICE_UPDATE:
@@ -646,7 +686,7 @@ AutoMounter::_MountVolumes(mount_mode normal, mount_mode removable,
 
 
 void
-AutoMounter::_MountVolume(const BMessage* message)
+AutoMounter::_MountVolume(const BMessage* message) const
 {
 	// Kernel-attested uid, stamped by nexus on the originally-delivered
 	// message. (uid_t)-1 means it never crossed a port, so reject rather
@@ -982,6 +1022,23 @@ AutoMounter::_UnmountAndEjectVolume(BMessage* message)
 
 	if (name.IsEmpty())
 		name = B_TRANSLATE("volume");
+
+	// Kernel-attested sender: root, the session owner and whoever owns the
+	// mounted volume may unmount it, and the boot volume is never unmounted.
+	uid_t sender = message->SenderUid();
+	struct stat mountStat;
+	bool known = stat(path.Path(), &mountStat) == 0;
+	bool allowed = sender != (uid_t)-1
+		&& (sender == 0 || sender == session_owner()
+			|| (known && mountStat.st_uid == sender));
+	if (!allowed) {
+		_SendUnmountReply(message, B_PERMISSION_DENIED, name.String(), "");
+		return;
+	}
+	if (dev_for_path(path.Path()) == dev_for_path("/")) {
+		_SendUnmountReply(message, B_NOT_ALLOWED, name.String(), "");
+		return;
+	}
 
 	// Force only on requester's say-so: mount_server cannot ask.
 	bool force = false;

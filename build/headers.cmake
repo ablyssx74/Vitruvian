@@ -17,7 +17,6 @@ set(
 	"headers/os/add-ons/registrar"
 	"headers/os/add-ons/network_settings"
 	"headers/os/app"
-	"headers/os/arch/x86_64"
 	"headers/os/device"
 	"headers/os/drivers/bus"
 	"headers/os/game"
@@ -61,8 +60,6 @@ set(
 	"headers/private/input"
 	"headers/private/shared"
 	"headers/private/storage"
-	"headers/private/system/arch/x86/"
-	"headers/private/kernel/arch/x86/"
 
 	"headers/libs/agg/"
 	"headers/libs/linprog/"
@@ -94,9 +91,6 @@ set(
 	"headers/build/os/storage/mime"
 	"headers/build/os/storage/sniffer"
 	"headers/build/os/add-ons/registrar/"
-	"headers/private/system/arch/x86_64/"
-	"headers/private/kernel/arch/"
-	"headers/private/kernel/arch/x86/"
 	"headers/private/libroot/"
 )
 

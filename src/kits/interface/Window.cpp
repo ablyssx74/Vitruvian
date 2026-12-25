@@ -394,19 +394,19 @@ BWindow::BWindow(BMessage* data)
 {
 	data->FindRect("_frame", &fFrame);
 
-	const char* title;
+	const char* title = NULL;
 	data->FindString("_title", &title);
 
-	window_look look;
+	window_look look = B_TITLED_WINDOW_LOOK;
 	data->FindInt32("_wlook", (int32*)&look);
 
-	window_feel feel;
+	window_feel feel = B_NORMAL_WINDOW_FEEL;
 	data->FindInt32("_wfeel", (int32*)&feel);
 
 	if (data->FindInt32("_flags", (int32*)&fFlags) != B_OK)
 		fFlags = 0;
 
-	uint32 workspaces;
+	uint32 workspaces = B_CURRENT_WORKSPACE;
 	data->FindInt32("_wspace", (int32*)&workspaces);
 
 	uint32 type;
@@ -436,6 +436,8 @@ BWindow::BWindow(BMessage* data)
 		BArchivable* obj = instantiate_object(&msg);
 		if (BView* child = dynamic_cast<BView*>(obj))
 			AddChild(child);
+		else
+			delete obj;
 	}
 }
 
@@ -2443,7 +2445,7 @@ BWindow::GetWindowAlignment(window_alignment* mode,
 		fLink->Read<int32>(width);
 		fLink->Read<int32>(widthOffset);
 		fLink->Read<int32>(v);
-		fLink->Read<int32>(hOffset);
+		fLink->Read<int32>(vOffset);
 		fLink->Read<int32>(height);
 		fLink->Read<int32>(heightOffset);
 	}

@@ -186,13 +186,12 @@ Settings::_Open(BFile* file, int32 mode)
 FileTypes::FileTypes()
 	:
 	BApplication(kSignature),
+	fFilePanel(NULL),
 	fTypesWindow(NULL),
 	fApplicationTypesWindow(NULL),
 	fWindowCount(0),
 	fTypeWindowCount(0)
 {
-	fFilePanel = new BFilePanel(B_OPEN_PANEL, NULL, NULL,
-		B_FILE_NODE, false);
 }
 
 
@@ -206,7 +205,7 @@ void
 FileTypes::ReadyToRun()
 {
 	// are there already windows open?
-	if (CountWindows() != 1)
+	if (CountWindows() != 0)
 		return;
 
 	// if not, open the FileTypes window
@@ -399,6 +398,11 @@ FileTypes::MessageReceived(BMessage* message)
 				title.Append(subTitle);
 			}
 
+			if (fFilePanel == NULL) {
+				fFilePanel = new BFilePanel(B_OPEN_PANEL, NULL, NULL,
+					B_FILE_NODE, false);
+			}
+
 			uint32 flavors = B_FILE_NODE;
 			if (message->FindBool("allowDirs"))
 				flavors |= B_DIRECTORY_NODE;
@@ -447,8 +451,10 @@ FileTypes::QuitRequested()
 void
 FileTypes::_WindowClosed()
 {
-	if (--fWindowCount == 0 && !fFilePanel->IsShowing())
+	if (--fWindowCount == 0
+		&& (fFilePanel == NULL || !fFilePanel->IsShowing())) {
 		PostMessage(B_QUIT_REQUESTED);
+	}
 }
 
 

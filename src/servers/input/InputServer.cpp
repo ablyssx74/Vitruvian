@@ -10,6 +10,7 @@
 #include "BottomlineWindow.h"
 #include "MethodReplicant.h"
 
+#include <unistd.h>
 #include <driver_settings.h>
 #include <keyboard_mouse_driver.h>
 #include <safemode_defs.h>
@@ -43,6 +44,7 @@
 #include "SystemKeymap.h"
 	// this is an automatically generated file
 
+#include <NexusNamespace.h>
 #include <ServerProtocol.h>
 
 using std::nothrow;
@@ -167,7 +169,8 @@ InputServer::InputServer()
 	fAppServerPort(-1),
 	fAppServerTeam(-1),
 	fCursorArea(-1),
-	fRegistrationPending(false)
+	fRegistrationPending(false),
+	fCursorBuffer(NULL)
 {
 	CALLED();
 	gInputServer = this;
@@ -317,7 +320,7 @@ InputServer::_LoadSystemKeymap()
 
 
 status_t
-InputServer::_SaveKeymap(bool isDefault)
+InputServer::_SaveKeymap(bool isDefault) const
 {
 	// we save this keymap to file
 	BPath path;
@@ -432,6 +435,9 @@ status_t
 InputServer::_AcquireInput(BMessage& message, BMessage& reply)
 {
 	// TODO: it currently just gets everything we have
+	if (fCursorBuffer != NULL || fAppServerPort >= 0)
+		_ReleaseInput(&message);
+
 	area_id area;
 	if (message.FindInt32("cursor area", &area) == B_OK) {
 		// try to clone the area
@@ -458,6 +464,7 @@ InputServer::_AcquireInput(BMessage& message, BMessage& reply)
 		_ReleaseInput(&message);
 		return fAppServerPort;
 	}
+	_kern_port_set_visible(fAppServerPort, 1);
 
 	reply.AddBool("has keyboard", true);
 	reply.AddBool("has mouse", true);
@@ -485,6 +492,7 @@ InputServer::_ReleaseInput(BMessage* /*message*/)
 	}
 
 	delete_port(fAppServerPort);
+	fAppServerPort = -1;
 }
 
 
@@ -492,6 +500,17 @@ void
 InputServer::MessageReceived(BMessage* message)
 {
 	CALLED();
+
+	// Only root and the user this server runs as may drive it; a message
+	// that never crossed a port has no attested sender.
+	uid_t sender = message->SenderUid();
+	if (sender != (uid_t)-1 && sender != 0 && sender != geteuid()) {
+		if (message->IsSourceWaiting()) {
+			BMessage denied(B_NOT_ALLOWED);
+			message->SendReply(&denied);
+		}
+		return;
+	}
 
 	BMessage reply;
 	status_t status = B_OK;
@@ -797,21 +816,21 @@ InputServer::HandleGetSetKeyRepeatDelay(BMessage* message, BMessage* reply)
 
 
 status_t
-InputServer::HandleGetKeyInfo(BMessage* message, BMessage* reply)
+InputServer::HandleGetKeyInfo(BMessage* message, BMessage* reply) const
 {
 	return reply->AddData("key_info", B_ANY_TYPE, &fKeyInfo, sizeof(fKeyInfo));
 }
 
 
 status_t
-InputServer::HandleGetModifiers(BMessage* message, BMessage* reply)
+InputServer::HandleGetModifiers(BMessage* message, BMessage* reply) const
 {
 	return reply->AddInt32("modifiers", fKeyInfo.modifiers);
 }
 
 
 status_t
-InputServer::HandleGetModifierKey(BMessage* message, BMessage* reply)
+InputServer::HandleGetModifierKey(BMessage* message, BMessage* reply) const
 {
 	int32 modifier;
 
@@ -909,7 +928,7 @@ InputServer::HandleSetModifierKey(BMessage* message, BMessage* reply)
 
 
 status_t
-InputServer::HandleSetKeyboardLocks(BMessage* message, BMessage* reply)
+InputServer::HandleSetKeyboardLocks(BMessage* message, BMessage* reply) const
 {
 	if (message->FindInt32("locks", (int32*)&fKeys.lock_settings) == B_OK) {
 		be_app_messenger.SendMessage(IS_SAVE_KEYMAP);
@@ -928,7 +947,7 @@ InputServer::HandleSetKeyboardLocks(BMessage* message, BMessage* reply)
 
 
 status_t
-InputServer::_PostMouseControlMessage(int32 code, const BString& mouseName)
+InputServer::_PostMouseControlMessage(int32 code, const BString& mouseName) const
 {
 	BMessage message(IS_CONTROL_DEVICES);
 	message.AddInt32("code", code);
@@ -1099,6 +1118,9 @@ InputServer::HandleGetSetMouseMap(BMessage* message, BMessage* reply)
 	mouse_map *map;
 	ssize_t size;
 	if (message->FindData("mousemap", B_RAW_TYPE, (const void**)&map, &size) == B_OK) {
+		if (size < (ssize_t)sizeof(mouse_map))
+			return B_BAD_VALUE;
+
 		if (settings == NULL) {
 			BList allSettings;
 			_RunningMiceSettings(allSettings);
@@ -1338,8 +1360,10 @@ InputServer::SetNextMethod(bool direction)
 	if (index >= gInputMethodList.CountItems())
 		index = -1;
 
-	if (index == oldIndex)
+	if (index == oldIndex) {
+		gInputMethodListLocker.Unlock();
 		return B_BAD_INDEX;
+	}
 
 	BInputServerMethod *method = &gKeymapMethod;
 
@@ -1378,13 +1402,6 @@ void
 InputServer::SetMethodReplicant(const BMessenger* messenger)
 {
 	fReplicantMessenger = messenger;
-}
-
-
-bool
-InputServer::EventLoopRunning()
-{
-	return fEventLooperPort >= B_OK;
 }
 
 
@@ -1650,34 +1667,6 @@ InputServer::ControlDevices(const char* name, input_device_type type,
 }
 
 
-bool
-InputServer::SafeMode()
-{
-	char parameter[32];
-	size_t parameterLength = sizeof(parameter);
-
-	if (_kern_get_safemode_option(B_SAFEMODE_SAFE_MODE, parameter,
-			&parameterLength) == B_OK) {
-		if (!strcasecmp(parameter, "enabled") || !strcasecmp(parameter, "on")
-			|| !strcasecmp(parameter, "true") || !strcasecmp(parameter, "yes")
-			|| !strcasecmp(parameter, "enable") || !strcmp(parameter, "1")) {
-			return true;
-		}
-	}
-
-	if (_kern_get_safemode_option(B_SAFEMODE_DISABLE_USER_ADD_ONS, parameter,
-			&parameterLength) == B_OK) {
-		if (!strcasecmp(parameter, "enabled") || !strcasecmp(parameter, "on")
-			|| !strcasecmp(parameter, "true") || !strcasecmp(parameter, "yes")
-			|| !strcasecmp(parameter, "enable") || !strcmp(parameter, "1")) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-
 status_t
 InputServer::_StartEventLoop()
 {
@@ -1841,7 +1830,7 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 	unwanted events altogether.
 */
 bool
-InputServer::_SanitizeEvents(EventList& events)
+InputServer::_SanitizeEvents(EventList& events) const
 {
 	CALLED();
 

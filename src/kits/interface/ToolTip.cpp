@@ -159,7 +159,10 @@ BTextToolTip::BTextToolTip(const char* text)
 
 BTextToolTip::BTextToolTip(BMessage* archive)
 {
-	// TODO!
+	const char* text = NULL;
+	if (archive == NULL || archive->FindString("text", &text) != B_OK)
+		text = "";
+	_InitData(text);
 }
 
 
@@ -183,7 +186,8 @@ status_t
 BTextToolTip::Archive(BMessage* archive, bool deep) const
 {
 	status_t status = BToolTip::Archive(archive, deep);
-	// TODO!
+	if (status == B_OK)
+		status = archive->AddString("text", Text());
 
 	return status;
 }

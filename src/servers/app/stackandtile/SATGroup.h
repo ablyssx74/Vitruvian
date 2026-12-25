@@ -115,9 +115,9 @@ public:
 
 			BReference<Crossing>	AddCrossing(Tab* tab);
 			bool				RemoveCrossing(Crossing* crossing);
-			int32				FindCrossingIndex(Tab* tab);
+			int32				FindCrossingIndex(Tab* tab) const;
 			int32				FindCrossingIndex(float tabPosition);
-			Crossing*			FindCrossing(Tab* tab);
+			Crossing*			FindCrossing(Tab* tab) const;
 			Crossing*			FindCrossing(float tabPosition);
 
 			const CrossingList*	GetCrossingList() const;
@@ -151,8 +151,6 @@ public:
 
 	const	SATWindowList&		WindowList() { return fWindowList; }
 	const	SATWindowList&		LayerOrder() { return fWindowLayerOrder; }
-			bool				MoveWindowToPosition(SATWindow* window,
-									int32 index);
 			SATWindow*			TopWindow();
 
 			Crossing*			LeftTopCrossing()

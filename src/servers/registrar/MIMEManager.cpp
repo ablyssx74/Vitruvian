@@ -9,6 +9,8 @@
 
 
 #include "MIMEManager.h"
+#include "SenderCheck.h"
+
 
 #include <stdio.h>
 #include <string>
@@ -109,6 +111,9 @@ MIMEManager::~MIMEManager()
 void
 MIMEManager::MessageReceived(BMessage *message)
 {
+	if (!sender_is_trusted(message))
+		return;
+
 	BMessage reply;
 	status_t err;
 
@@ -143,6 +148,8 @@ MIMEManager::MessageReceived(BMessage *message)
 		{
 			const char *type;
 			err = message->FindString("type", &type);
+			if (!err && !BMimeType::IsValid(type))
+				err = B_BAD_VALUE;
 			if (!err)
 				err = message->what == B_REG_MIME_INSTALL
 					? fDatabase.Install(type) : fDatabase.Delete(type);
@@ -351,6 +358,8 @@ MIMEManager::HandleSetParam(BMessage *message)
 	const char *type;
 
 	err = message->FindString("type", &type);
+	if (!err && !BMimeType::IsValid(type))
+		err = B_BAD_VALUE;
 	if (!err)
 		err = message->FindInt32("which", &which);
 	if (!err) {
@@ -486,6 +495,8 @@ MIMEManager::HandleDeleteParam(BMessage *message)
 	const char *type;
 
 	err = message->FindString("type", &type);
+	if (!err && !BMimeType::IsValid(type))
+		err = B_BAD_VALUE;
 	if (!err)
 		err = message->FindInt32("which", &which);
 	if (!err) {

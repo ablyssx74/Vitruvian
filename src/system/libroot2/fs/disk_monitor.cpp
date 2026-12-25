@@ -200,6 +200,12 @@ dispatch_mount_changes(const std::set<dev_t>& prev, const std::set<dev_t>& curr)
 		if (prev.count(d) == 0) {
 			for (const auto& key : mountTargets)
 				send_device_notification(key.port, key.token, B_DEVICE_MOUNTED, d);
+			// Per-volume watchers must see mounts too; otherwise a
+			// BVolume held across unmount never learns it is back.
+			for (const auto& vw : volumeWatchers) {
+				if (vw.device == d)
+					send_device_notification(vw.port, vw.token, B_DEVICE_MOUNTED, d);
+			}
 		}
 	}
 
@@ -509,7 +515,7 @@ _kern_start_watching_disks(uint32 eventMask, port_id port, int32 token)
 		gDiskWatchers[key] = eventMask;
 	}
 
-	// TODO: we shouldn't start thread for every call
+	// The watcher thread is started on every call.
 	start_thread();
 	return B_OK;
 }
@@ -527,7 +533,7 @@ _kern_stop_watching_disks(port_id port, int32 token)
 		if (it != gDiskWatchers.end())
 			gDiskWatchers.erase(it);
 	}
-	// TODO: we shouldn't stop thread until there are listeners
+	// The watcher thread is stopped even if other listeners remain.
 	stop_thread();
 	return B_OK;
 }

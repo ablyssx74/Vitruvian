@@ -626,7 +626,8 @@ AddOnManager::_RegisterFilter(BInputServerFilter* filter, const entry_ref& ref,
 	int32 index = 0;
 	int32 count = InputServer::gInputFilterList.CountItems();
 	for (; index < count; index++) {
-		BInputServerFilter* other = InputServer::gInputFilterList.ItemAt(index);
+		BInputServerFilter* other = static_cast<BInputServerFilter*>(
+			InputServer::gInputFilterList.ItemAt(index));
 		const char* otherName = NULL;
 		for (int32 k = 0; k < fFilterList.CountItems(); k++) {
 			if (fFilterList.ItemAt(k)->add_on == other)
@@ -710,14 +711,14 @@ AddOnManager::_RegisterMethod(BInputServerMethod* method, const entry_ref& ref,
 
 
 void
-AddOnManager::_UnloadReplicant()
+AddOnManager::_UnloadReplicant() const
 {
 	BDeskbar().RemoveItem(REPLICANT_CTL_NAME);
 }
 
 
 void
-AddOnManager::_LoadReplicant()
+AddOnManager::_LoadReplicant() const
 {
 	CALLED();
 	app_info info;
@@ -1008,7 +1009,7 @@ AddOnManager::_HandleControlDevices(BMessage* message, BMessage* reply)
 
 
 void
-AddOnManager::_ControlDeviceAddOns(BMessage* message)
+AddOnManager::_ControlDeviceAddOns(BMessage* message) const
 {
 	uint32 code = 0;
 	if (message->FindInt32("code", (int32*)&code) != B_OK)

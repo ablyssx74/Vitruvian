@@ -35,6 +35,7 @@
 #include "CursorManager.h"
 #include "DelayedMessage.h"
 #include "DesktopListener.h"
+#include "DecorManager.h"
 #include "DesktopSettings.h"
 #include "DisplayChangeTracker.h"
 #include "EventDispatcher.h"
@@ -114,9 +115,6 @@ public:
 
 			void				BroadcastToAllApps(int32 code);
 			void				BroadcastToAllWindows(int32 code);
-
-			int32				GetAllWindowTargets(DelayedMessage& message);
-			int32				GetAllAppTargets(DelayedMessage& message);
 
 			filter_result		KeyEvent(uint32 what, int32 key,
 									int32 modifiers);
@@ -321,18 +319,13 @@ public:
 			status_t			ReleaseKeyboardGrab(team_id team);
 			EventTarget*		PointerGrabTarget();
 			EventTarget*		KeyboardGrabTarget();
-			// While a secure-attention team holds the exclusive (the
-			// authentication dialog), grabs deliver nothing; the
-			// dispatcher falls back to the focus path, which the
-			// secure gate then redirects.
-			void				SetSecureAttentionTeam(team_id team);
 
 			void				SetFocusWindow(Window* window = NULL);
 			void				SetFocusLocked(const Window* window);
 
 			Window*				FindWindowByClientToken(int32 token,
 									team_id teamID);
-			EventTarget*		FindTarget(BMessenger& messenger);
+			EventTarget*		FindTarget(BMessenger& messenger) const;
 
 			void				MarkDirty(BRegion& dirtyRegion, BRegion& exposeRegion);
 			void				MarkDirty(BRegion& region)
@@ -371,7 +364,10 @@ private:
 			void				_FlushPendingColors();
 
 			void				_LaunchInputServer();
+			void				_ScheduleInputServerRetry();
 			void				_GetLooperName(char* name, size_t size);
+			void				_RegisterDecorListeners();
+			void				_UnregisterDecorListeners();
 			void				_PrepareQuit();
 			void				_DispatchMessage(int32 code,
 									BPrivate::LinkReceiver &link);
@@ -524,6 +520,7 @@ private:
 			Window*				fBack;
 
 			StackAndTile		fStackAndTile;
+			DesktopListenerList	fDecorListeners;
 
 			BMessage			fPendingColors;
 

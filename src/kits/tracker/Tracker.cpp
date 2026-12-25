@@ -289,7 +289,8 @@ TTracker::TTracker()
 	BPath homePath;
 
 	if (find_directory(B_USER_DIRECTORY, &homePath) == B_OK)
-		chdir(homePath.Path());
+		if (chdir(homePath.Path()) != 0)
+			fprintf(stderr, "cannot change to home directory\n");
 
 	// ask for a bunch more file descriptors so that nested copying works well
 	struct rlimit rl;
@@ -493,6 +494,18 @@ TTracker::MessageReceived(BMessage* message)
 		case kGetInfo:
 			OpenInfoWindows(message);
 			break;
+
+		case kWatchDesktopSettings:
+		{
+			BMessenger target;
+			if (message->FindMessenger("target", &target) == B_OK) {
+				StartWatching(target, kShowDisksIconChanged);
+				StartWatching(target, kVolumesOnDesktopChanged);
+				StartWatching(target, kDesktopIntegrationChanged);
+				StartWatching(target, kSnapToGridChanged);
+			}
+			break;
+		}
 
 		case kMoveSelectionToTrash:
 			MoveRefsToTrash(message);
@@ -720,7 +733,7 @@ TTracker::Pulse()
 
 
 void
-TTracker::SetDefaultPrinter(const BMessage* message)
+TTracker::SetDefaultPrinter(const BMessage* message) const
 {
 	// get the first item selected
 	int32 count = 0;
@@ -1445,7 +1458,7 @@ TTracker::CloseActiveQueryWindows(dev_t device)
 
 
 void
-TTracker::SaveAllPoseLocations()
+TTracker::SaveAllPoseLocations() const
 {
 	int32 numWindows = fWindowList.CountItems();
 	for (int32 windowIndex = 0; windowIndex < numWindows; windowIndex++) {
@@ -1769,7 +1782,7 @@ TTracker::ShowSettingsWindow()
 
 
 bool
-TTracker::CloseParentWindowCommon(BContainerWindow* window)
+TTracker::CloseParentWindowCommon(BContainerWindow* window) const
 {
 	ASSERT(fWindowList.IsLocked());
 
@@ -1933,7 +1946,7 @@ TTracker::_UnmountVolume(BMessage* message)
 
 
 void
-TTracker::_SendUnmountRequestLater(const BMessage& request)
+TTracker::_SendUnmountRequestLater(const BMessage& request) const
 {
 	BMessage later(kSendUnmountRequest);
 	later.AddMessage("request", &request);

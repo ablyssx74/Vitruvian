@@ -92,7 +92,7 @@ LogindBridge::Start()
 	if (_AcquireShutdownInhibit() != B_OK
 			|| _AcquireSleepInhibit() != B_OK) {
 		fprintf(stderr, "LogindBridge: failed to acquire inhibit locks\n");
-		// Non-fatal — carry on watching signals without inhibitors.
+		// Non-fatal, carry on watching signals without inhibitors.
 	}
 
 	// While the display driver cannot resume, refuse sleep from every
@@ -340,7 +340,7 @@ LogindBridge::_UpdateSleepAvailability()
 
 
 bool
-LogindBridge::_CanSleep(void* busHandle, const char* method)
+LogindBridge::_CanSleep(void* busHandle, const char* method) const
 {
 	sd_bus* bus = (sd_bus*)busHandle;
 	sd_bus_error err = SD_BUS_ERROR_NULL;

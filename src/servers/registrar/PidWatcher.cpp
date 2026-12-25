@@ -183,12 +183,12 @@ PidWatcher::Remove(team_id team)
 
 
 void
-PidWatcher::_DeliverDeath(team_id team)
+PidWatcher::_DeliverDeath(team_id team) const
 {
 	BMessage message(B_SYSTEM_OBJECT_UPDATE);
 	message.AddInt32("opcode", B_TEAM_DELETED);
 	message.AddInt32("team", team);
-	fTarget.SendMessage(&message);
+	fTarget.SendMessage(&message, (BHandler*)NULL, 1000000);
 }
 
 
@@ -215,7 +215,7 @@ PidWatcher::_ThreadLoop()
 		for (int i = 0; i < n; i++) {
 			uint64 tag = events[i].data.u64;
 			if (tag == (uint64)-1) {
-				// Wake-up eventfd — just re-check fRunning.
+				// Wake-up eventfd, re-check fRunning.
 				uint64 val;
 				while (read(fWakeFd, &val, sizeof(val)) > 0) {}
 				continue;

@@ -21,6 +21,11 @@ Application(test_message_refs_edge SOURCES test_message_refs_edge.cpp)
 Application(testsemdeletion SOURCES testsemdeletion.cpp)
 Application(teststopwatch SOURCES teststopwatch.cpp)
 Application(test_stale_id SOURCES test_stale_id.cpp)
+Application(test_attr_rename SOURCES test_attr_rename.cpp)
+Application(test_desktop_paths SOURCES test_desktop_paths.cpp)
+Application(test_move_notify SOURCES test_move_notify.cpp)
+Application(test_session_lock SOURCES test_session_lock.cpp)
+Application(test_flatten_bounds SOURCES test_flatten_bounds.cpp)
 #Application(testvrefmessage SOURCES testvrefmessage.cpp)
 
 

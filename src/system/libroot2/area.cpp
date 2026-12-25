@@ -185,11 +185,10 @@ create_area(const char* name, void** startAddr, uint32 addrSpec,
 		return B_BAD_VALUE;
 
 	int nexus = BKernelPrivate::Team::GetAreaDescriptor();
-	if (nexus < 0)
+	if (unlikely(nexus < 0))
 		return B_ERROR;
 
-	// TODO if pageSize != B_PAGE_SIZE emit warning
-	// See also #130
+	// A page size other than B_PAGE_SIZE is not reported.
 	size_t pageSize = sysconf(_SC_PAGESIZE);
 	size = (size + pageSize - 1) & ~(pageSize - 1);
 
@@ -255,18 +254,17 @@ _kern_create_gbm_area(const char* name, void** startAddr, uint32 addrSpec,
 		return B_BAD_VALUE;
 
 	int nexus = BKernelPrivate::Team::GetAreaDescriptor();
-	if (nexus < 0)
+	if (unlikely(nexus < 0))
 		return B_ERROR;
 
 	// The area closes its descriptor when it is deleted; keep the
 	// caller's ownership untouched.
 	int areaFd = dup(fd);
-	if (areaFd < 0)
+	if (unlikely(areaFd < 0))
 		return B_NO_MEMORY;
 	FileDescriptorCloser areaFdCloser(areaFd);
 
-	// TODO if pageSize != B_PAGE_SIZE emit warning
-	// See also #130
+	// A page size other than B_PAGE_SIZE is not reported.
 	size_t pageSize = sysconf(_SC_PAGESIZE);
 	size = (size + pageSize - 1) & ~(pageSize - 1);
 
@@ -336,7 +334,7 @@ clone_area(const char* name, void** destAddr, uint32 addrSpec,
 		return B_BAD_VALUE;
 
 	int nexus = BKernelPrivate::Team::GetAreaDescriptor();
-	if (nexus < 0)
+	if (unlikely(nexus < 0))
 		return B_ERROR;
 
 	struct nexus_area_clone clone = {
@@ -396,6 +394,31 @@ clone_area(const char* name, void** destAddr, uint32 addrSpec,
 }
 
 
+area_id
+create_area_from_fd(const char* name, void** startAddr, uint32 addrSpec,
+	size_t size, uint32 lock, uint32 protection, int fd)
+{
+	// the module takes a foreign descriptor only for the GBM kind, and has
+	// no mapping-less carrier area
+	return _kern_create_gbm_area(name, startAddr, addrSpec, size, lock,
+		protection, fd);
+}
+
+
+area_id
+clone_area_with_fd(const char* name, void** destAddr, uint32 addrSpec,
+	uint32 protection, area_id source, int* _backingFd)
+{
+	area_id area = clone_area(name, destAddr, addrSpec, protection, source);
+	if (area < 0)
+		return area;
+
+	if (_backingFd != NULL)
+		*_backingFd = _kern_area_fd(area);
+	return area;
+}
+
+
 status_t
 delete_area(area_id id)
 {
@@ -411,7 +434,7 @@ delete_area(area_id id)
 	}
 
 	int nexus = BKernelPrivate::Team::GetAreaDescriptor();
-	if (nexus < 0)
+	if (unlikely(nexus < 0))
 		return B_ERROR;
 
 	struct nexus_area_delete del = { .area = id, .ret = B_OK };
@@ -427,7 +450,6 @@ find_area(const char* name)
 	if (unlikely(name == NULL || name[0] == '\0'))
 		return B_BAD_VALUE;
 
-	// TODO
 	area_id local = BKernelPrivate::AreaPool::Get().FindByName(name);
 	if (local >= 0)
 		return local;
@@ -820,7 +842,7 @@ _kern_transfer_area(area_id id, void** _address, uint32 addressSpec,
 		return B_BAD_VALUE;
 
 	int nexus = BKernelPrivate::Team::GetAreaDescriptor();
-	if (nexus < 0)
+	if (unlikely(nexus < 0))
 		return B_ERROR;
 
 	struct nexus_area_transfer tr = {

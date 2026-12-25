@@ -115,6 +115,8 @@ Decorator::Decorator(DesktopSettings& settings, BRect frame,
 */
 Decorator::~Decorator()
 {
+	while (Decorator::Tab* tab = fTabList.RemoveItemAt(0))
+		delete tab;
 }
 
 
@@ -330,17 +332,6 @@ Decorator::Flags(int32 tab) const
 {
 	AutoReadLocker _(fLocker);
 	return TabAt(tab)->flags;
-}
-
-
-/*!	\brief Returns the decorator's border rectangle
-	\return the decorator's border rectangle
-*/
-BRect
-Decorator::BorderRect() const
-{
-	AutoReadLocker _(fLocker);
-	return fBorderRect;
 }
 
 

@@ -11,8 +11,11 @@
 #define _MESSAGE_PRIVATE_H_
 
 
+#include <string.h>
+
 #include <Message.h>
 #include <Messenger.h>
+#include <MessageAdapter.h>
 #include <MessengerPrivate.h>
 #include <TokenSpace.h>
 
@@ -102,6 +105,31 @@ class BMessage::Private {
 		{
 		}
 
+		// True when a received native buffer holds all the bytes its header
+		// claims; other formats are left to their own parsers.
+		static bool
+		IsFlatMessageComplete(const void* buffer, size_t size)
+		{
+			uint32 format;
+			if (size < sizeof(format))
+				return false;
+			memcpy(&format, buffer, sizeof(format));
+			if (format != MESSAGE_FORMAT_HAIKU)
+				return true;
+			if (size < sizeof(message_header))
+				return false;
+
+			message_header header;
+			memcpy(&header, buffer, sizeof(header));
+			if ((header.flags & MESSAGE_FLAG_PASS_BY_AREA) != 0)
+				return true;
+
+			uint64 total = (uint64)sizeof(message_header)
+				+ (uint64)header.field_count * sizeof(field_header)
+				+ (uint64)header.data_size;
+			return total <= (uint64)size;
+		}
+
 		void
 		SetTarget(int32 token)
 		{
@@ -141,6 +169,18 @@ class BMessage::Private {
 		SetSenderUid(uid_t uid)
 		{
 			fMessage->fSenderUid = uid;
+		}
+
+		void
+		SetSenderTeam(team_id team)
+		{
+			fMessage->fSenderTeam = team;
+		}
+
+		team_id
+		SenderTeam() const
+		{
+			return fMessage->fSenderTeam;
 		}
 
 		void

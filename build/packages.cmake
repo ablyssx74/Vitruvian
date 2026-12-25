@@ -155,8 +155,10 @@ endif()
 # Two DEB components: runtime -> vos.deb (OS image), dev -> vos-dev.deb
 # (public headers, link libraries, vos.pc).
 
-# Bump on any library ABI break.
+# Bump both on any library ABI break. Ports built against this vos depend
+# on vos-abi-<VOS_ABI_TOKEN>, which only a vos of the same ABI provides.
 set(VOS_ABI_VERSION "0.6.3")
+set(VOS_ABI_TOKEN "2")
 
 # Shared kits only, SYSTEM_LIBS also lists static archives.
 set(_vos_abi_libs "")
@@ -179,6 +181,7 @@ set(_vos_symbols "${CMAKE_BINARY_DIR}/vos-debian/symbols")
 add_custom_command(OUTPUT "${_vos_symbols}"
 	COMMAND ${CMAKE_COMMAND}
 		"-DVOS_ABI_VERSION=${VOS_ABI_VERSION}"
+		"-DVOS_ABI_TOKEN=${VOS_ABI_TOKEN}"
 		"-DOUTPUT=${_vos_symbols}"
 		"-DLIBS=$<JOIN:${_vos_abi_libfiles},@>"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/build/gen-vos-symbols.cmake"
@@ -255,8 +258,65 @@ endforeach()
 string(JOIN " | " _vos_kernel_dep ${_vos_kern_alts})
 message(STATUS "VOS kernel dependency: ${_vos_kernel_dep}")
 
+# Kernel series ceiling, set by CI to the newest series nexus builds on. apt
+# keeps the installed kernel metapackages within it until a build raises it.
+# Unset, vos-archive ships no ceiling (stable stays on its floor).
+set(VOS_KERNEL_SERIES "$ENV{VOS_KERNEL_SERIES}" CACHE STRING "Newest kernel series nexus builds on, e.g. 7.3; defaults to $VOS_KERNEL_SERIES")
+if(VOS_KERNEL_SERIES)
+	if(NOT VOS_KERNEL_SERIES MATCHES "^[0-9]+\\.[0-9]+$")
+		message(FATAL_ERROR "VOS_KERNEL_SERIES must be MAJOR.MINOR, got ${VOS_KERNEL_SERIES}")
+	endif()
+	set(_vos_kern_pin_pkgs "")
+	foreach(_vos_pkg IN LISTS _vos_kern_list)
+		string(REPLACE "linux-image-" "linux-headers-" _vos_hdr "${_vos_pkg}")
+		list(APPEND _vos_kern_pin_pkgs "${_vos_pkg}" "${_vos_hdr}")
+	endforeach()
+	string(JOIN " " _vos_kern_pin_pkgs ${_vos_kern_pin_pkgs})
+	file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/vitruvian-kernel.pref"
+"# Keeps the kernel on a series nexus is known to build on.
+Package: ${_vos_kern_pin_pkgs}
+Pin: version ${VOS_KERNEL_SERIES}.*
+Pin-Priority: 990
+")
+	install(FILES "${CMAKE_CURRENT_BINARY_DIR}/vitruvian-kernel.pref"
+		DESTINATION /etc/apt/preferences.d
+		COMPONENT archive)
+	message(STATUS "VOS kernel ceiling: ${VOS_KERNEL_SERIES} (${_vos_kern_pin_pkgs})")
+else()
+	file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/vitruvian-kernel.pref")
+endif()
+
+# nexus-dkms is versioned from the same build number, so vos pulls the
+# module source it was built against; apt then never upgrades one alone.
+set(_vos_nexus_dep "nexus-dkms")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/system/kernel/nexus/nexus/CMakeLists.txt"
+	_vos_nexus_project REGEX "^project\\(nexus VERSION [0-9.]+")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/system/kernel/nexus/nexus/CMakeLists.txt"
+	_vos_nexus_epoch REGEX "^set\\(NEXUS_PKG_EPOCH \"[0-9]+\"\\)")
+if(_vos_nexus_project AND _vos_nexus_epoch)
+	string(REGEX REPLACE "^project\\(nexus VERSION ([0-9.]+).*$" "\\1"
+		_vos_nexus_version "${_vos_nexus_project}")
+	string(REGEX REPLACE "^set\\(NEXUS_PKG_EPOCH \"([0-9]+)\"\\).*$" "\\1"
+		_vos_nexus_epoch "${_vos_nexus_epoch}")
+	# A local build depends on the exact nexus-dkms built beside it; its
+	# version is only known once that package exists, so it is filled in
+	# at cpack time.
+	if(VOS_PKG_REV)
+		set(_vos_nexus_floor "git${VOS_PKG_REV}")
+	else()
+		set(_vos_nexus_floor "VOSLOCALNEXUS")
+		set(CPACK_VOS_NEXUS_LOCAL_VERSION "${CMAKE_BINARY_DIR}/nexus-local-version")
+	endif()
+	set(_vos_nexus_dep
+		"nexus-dkms (>= ${_vos_nexus_epoch}:${_vos_nexus_version}+${_vos_nexus_floor})")
+else()
+	message(FATAL_ERROR "cannot read the nexus version from its CMakeLists.txt")
+endif()
+message(STATUS "VOS nexus dependency: ${_vos_nexus_dep}")
+
+set(CPACK_DEBIAN_RUNTIME_PACKAGE_PROVIDES "vos-abi-${VOS_ABI_TOKEN}")
 set(CPACK_DEBIAN_RUNTIME_PACKAGE_DEPENDS
-	"${CORE_DEPS}, vos-data (= ${_vos_runtime_version}), vos-archive, unzip, ${_vos_kernel_dep}")
+	"${CORE_DEPS}, vos-data (= ${_vos_runtime_version}), vos-archive (>= ${_vos_runtime_version}), ${_vos_nexus_dep}, unzip, ${_vos_kernel_dep}")
 
 set(CPACK_DEBIAN_DEV_PACKAGE_NAME "vos-dev")
 set(CPACK_DEBIAN_DEV_PACKAGE_DEPENDS "vos (= ${_vos_runtime_version})")
@@ -272,7 +332,8 @@ set(CPACK_DEBIAN_DATA_PACKAGE_DESCRIPTION
 # Live session grants: on every image, purged from installed systems.
 set(CPACK_DEBIAN_LIVE_PACKAGE_NAME "vos-live-session")
 set(CPACK_DEBIAN_LIVE_PACKAGE_ARCHITECTURE "all")
-set(CPACK_DEBIAN_LIVE_PACKAGE_DEPENDS "sudo, polkitd")
+set(CPACK_DEBIAN_LIVE_PACKAGE_DEPENDS
+	"vos (= ${_vos_runtime_version}), sudo, polkitd")
 set(CPACK_DEBIAN_LIVE_PACKAGE_REPLACES "vos-data (<< ${_vos_runtime_version})")
 set(CPACK_DEBIAN_LIVE_PACKAGE_BREAKS "vos-data (<< ${_vos_runtime_version})")
 set(CPACK_DEBIAN_LIVE_DESCRIPTION
@@ -399,6 +460,11 @@ foreach(_hdir IN LISTS PUBLIC_HEADERS)
 	endif()
 endforeach()
 list(REMOVE_DUPLICATES _vos_cflags)
+
+# Legacy apps include private headers (AboutWindow.h, ColumnListView.h, ...) by bare
+# name or as private/...; vos-dev ships them under /system/develop/headers/private.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/data/develop/vos.specs" _vos_specs REGEX "/private")
+list(APPEND _vos_cflags "-I/system/develop/headers" ${_vos_specs})
 
 # In-tree builds get LinuxBuildCompatibility.h (status_t, int32, ...) via
 # -include; external builds need it from pkg-config Cflags instead.

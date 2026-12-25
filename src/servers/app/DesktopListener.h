@@ -83,12 +83,10 @@ typedef DoublyLinkedList<DesktopListener> DesktopListenerDLList;
 class DesktopObservable {
 public:
 								DesktopObservable();
-								~DesktopObservable();
 
 			void				RegisterListener(DesktopListener* listener,
 									Desktop* desktop);
 			void				UnregisterListener(DesktopListener* listener);
-	const DesktopListenerDLList&	GetDesktopListenerList();
 
 			bool				MessageForListener(Window* sender,
 									BPrivate::LinkReceiver& link,

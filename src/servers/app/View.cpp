@@ -433,7 +433,7 @@ View::FindViews(uint32 flags, BObjectList<View>& list, int32& left)
 
 
 bool
-View::HasView(View* view)
+View::HasView(View* view) const
 {
 	if (view == this)
 		return true;
@@ -1305,17 +1305,6 @@ View::UpdateVisibleDeep(bool parentVisible)
 
 
 // #pragma mark -
-
-
-void
-View::MarkBackgroundDirty()
-{
-	if (fBackgroundDirty)
-		return;
-	fBackgroundDirty = true;
-	for (View* child = FirstChild(); child; child = child->NextSibling())
-		child->MarkBackgroundDirty();
-}
 
 
 void

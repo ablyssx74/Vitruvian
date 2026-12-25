@@ -1142,8 +1142,11 @@ BLooper::ReadMessageFromPort(bigtime_t timeout)
 	}
 
 	void* buffer = NULL;
-	if (bufferSize > 0)
+	if (bufferSize > 0) {
 		buffer = malloc(bufferSize);
+		if (buffer == NULL)
+			bufferSize = 0;
+	}
 
 	port_cap_out stackCaps[8];
 	port_cap_out* caps = stackCaps;
@@ -1204,9 +1207,15 @@ BLooper::ReadMessageFromPort(bigtime_t timeout)
 	BPrivate::VRefCache::AdoptCaps(caps, actualCaps,
 		actualCaps > 0 ? adoptedTickets.data() : NULL);
 
-	BMessage* message = ConvertToMessage(buffer, msgCode);
-	if (message != NULL)
+	BMessage* message = NULL;
+	if (buffer != NULL
+		&& BMessage::Private::IsFlatMessageComplete(buffer, actualBytes)) {
+		message = ConvertToMessage(buffer, msgCode);
+	}
+	if (message != NULL) {
 		BMessage::Private(message).SetSenderUid(senderInfo.sender);
+		BMessage::Private(message).SetSenderTeam(senderInfo.sender_team);
+	}
 
 	if (actualCaps > 0) {
 		if (message != NULL) {

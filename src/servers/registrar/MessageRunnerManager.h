@@ -52,13 +52,11 @@ private:
 	friend class RunnerEvent;
 
 private:
+	bool _IsOwner(RunnerInfo *info, BMessage *request) const;
 	bool _AddInfo(RunnerInfo *info);
 	bool _RemoveInfo(RunnerInfo *info);
 	RunnerInfo *_RemoveInfo(int32 index);
-	RunnerInfo *_RemoveInfoWithToken(int32 token);
 	bool _DeleteInfo(RunnerInfo *info, bool eventRemoved);
-
-	int32 _CountInfos() const;
 
 	RunnerInfo *_InfoAt(int32 index) const;
 	RunnerInfo *_InfoForToken(int32 token) const;
@@ -69,7 +67,7 @@ private:
 	int32 _IndexOfToken(int32 token) const;
 
 	bool _DoEvent(RunnerInfo *info);
-	bool _ScheduleEvent(RunnerInfo *info);
+	bool _ScheduleEvent(RunnerInfo *info) const;
 
 	int32 _NextToken();
 

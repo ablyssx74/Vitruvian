@@ -37,12 +37,16 @@ class WatcherFilter;
 class WatchingService {
 public:
 	WatchingService();
+
+	void SetMaxWatchers(int32 max)	{ fMaxWatchers = max; }
 	virtual ~WatchingService();
 
 	bool AddWatcher(Watcher *watcher);
 	bool AddWatcher(const BMessenger &target);
 	bool RemoveWatcher(Watcher *watcher, bool deleteWatcher = true);
 	bool RemoveWatcher(const BMessenger &target, bool deleteWatcher = true);
+	Watcher* WatcherFor(const BMessenger &target) const;
+	void RemoveWatchersOfTeam(team_id team);
 
 	void NotifyWatchers(BMessage *message, WatcherFilter *filter = NULL);
 
@@ -51,6 +55,7 @@ private:
 
 private:
 	watcher_map	fWatchers;
+	int32		fMaxWatchers;
 };
 
 #endif	// WATCHING_SERVICE_H

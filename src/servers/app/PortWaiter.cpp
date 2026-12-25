@@ -79,20 +79,6 @@ PortWaiter::SetPort(port_id port)
 }
 
 
-status_t
-PortWaiter::AddFd(int fd, int tag)
-{
-	if (fEpoll < 0)
-		return B_NO_INIT;
-
-	struct epoll_event event;
-	memset(&event, 0, sizeof(event));
-	event.events = EPOLLIN;
-	event.data.fd = tag;
-	return epoll_ctl(fEpoll, EPOLL_CTL_ADD, fd, &event) == 0 ? B_OK : B_ERROR;
-}
-
-
 void
 PortWaiter::_Disarm()
 {
@@ -138,7 +124,8 @@ PortWaiter::Wait(bigtime_t deadline)
 
 		if (event.data.fd == kTimerTag) {
 			uint64_t expirations;
-			(void)read(fTimer, &expirations, sizeof(expirations));
+			ssize_t got = read(fTimer, &expirations, sizeof(expirations));
+			(void)got;
 			fArmed = false;
 			return kDeadline;
 		}

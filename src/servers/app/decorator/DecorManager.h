@@ -27,7 +27,7 @@ class Window;
 class WindowBehaviour;
 
 
-typedef BObjectList<DesktopListener> DesktopListenerList;
+typedef BObjectList<DesktopListener, true> DesktopListenerList;
 
 
 // special name to test for use of non-fs-tied default decorator
@@ -49,13 +49,12 @@ public:
 
 	virtual	WindowBehaviour*	AllocateWindowBehaviour(Window* window);
 
-	virtual const DesktopListenerList& GetDesktopListeners();
+	virtual	void				AllocateDesktopListeners(Desktop* desktop,
+									DesktopListenerList& listeners);
 
 protected:
 	virtual	Decorator*			_AllocateDecorator(DesktopSettings& settings,
 									BRect rect, Desktop* desktop);
-
-			DesktopListenerList	fDesktopListeners;
 
 private:
 			image_id			fImageID;
@@ -74,13 +73,15 @@ public:
 
 			status_t			PreviewDecorator(BString path, Window *window);
 
-			const DesktopListenerList& GetDesktopListeners();
+			void				AllocateDesktopListeners(Desktop* desktop,
+									DesktopListenerList& listeners);
 
 			BString 			GetCurrentDecorator() const;
 			status_t			SetDecorator(BString path, Desktop *desktop);
 
 private:
 			DecorAddOn*			_LoadDecor(BString path, status_t &error);
+			void				_DestroyDecor(DecorAddOn* decor);
 			bool				_LoadSettingsFromDisk();
 			bool				_SaveSettingsToDisk();
 

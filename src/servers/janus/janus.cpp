@@ -34,6 +34,7 @@ extern "C" {
 }
 
 #include <AppDefs.h>
+#include <DataIO.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <MessengerPrivate.h>
@@ -44,7 +45,9 @@ extern "C" {
 #include <kernel/util/KMessage.h>
 
 #include <LaunchDaemonDefs.h>
+#include <NexusNamespace.h>
 #include <RegistrarDefs.h>
+#include <SupervisionRules.h>
 #include <syscalls.h>
 
 
@@ -96,30 +99,10 @@ struct CurrentSession {
 
 static CurrentSession       sSession = { -1, "", "", (uid_t)-1, (gid_t)-1, false, "" };
 static BFutexLocker         sSessionLock;
-static bool                 sDebugLogs = false;
+// Set when the login's registrar registers: mount_server attaches to that
+// roster, so its unit's launch waits for this instead of racing it.
+static volatile bool        sRegistrarReady = false;
 
-
-static bool
-kernel_cmdline_has(const char* option)
-{
-	char cmdline[4096];
-	int fd = open("/proc/cmdline", O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	ssize_t n = read(fd, cmdline, sizeof(cmdline) - 1);
-	close(fd);
-	if (n <= 0)
-		return false;
-	cmdline[n] = '\0';
-
-	char* save = NULL;
-	for (char* token = strtok_r(cmdline, " \n", &save); token != NULL;
-			token = strtok_r(NULL, " \n", &save)) {
-		if (strcmp(token, option) == 0)
-			return true;
-	}
-	return false;
-}
 
 static bool  sSystemMode = false;
 static bool  sGreeterMode = false;
@@ -206,7 +189,7 @@ static port_id sLaunchPort = -1;
 
 static void janus_handle_shutdown(bool reboot);
 static void jdbg(const char* fmt, ...);
-static void mount_server_registrar_ready();
+static void drop_stale_mount_server();
 
 
 static int
@@ -216,6 +199,38 @@ find_app_by_sig(const char* sig)
 		if (strcmp(sApps[i].signature, sig) == 0)
 			return i;
 	return -1;
+}
+
+
+static bool
+app_is_mount_server(pid_t pid)
+{
+	sAppsLock.Lock();
+	bool match = false;
+	for (int i = 0; i < sAppCount; i++) {
+		if (sApps[i].pid == pid) {
+			match = strcmp(sApps[i].name, "mount_server") == 0;
+			break;
+		}
+	}
+	sAppsLock.Unlock();
+	return match;
+}
+
+
+static bool
+mount_server_running()
+{
+	sAppsLock.Lock();
+	bool running = false;
+	for (int i = 0; i < sAppCount; i++) {
+		if (strcmp(sApps[i].name, "mount_server") == 0 && sApps[i].pid > 0) {
+			running = true;
+			break;
+		}
+	}
+	sAppsLock.Unlock();
+	return running;
 }
 
 
@@ -293,9 +308,31 @@ handle_get_launch_data(BMessage* msg)
 }
 
 
-static void
-handle_register_app(BPrivate::KMessage& kmsg)
+// Messages that steer the session or the machine come from the processes of
+// the current session (or root). With no user session, the greeter's own
+// processes are the only senders there are.
+static bool
+sender_may_control_session(uid_t sender_uid)
 {
+	sSessionLock.Lock();
+	uid_t sessionUid = sSession.uid;
+	bool greeter = sSession.greeter;
+	sSessionLock.Unlock();
+
+	return sender_uid == 0 || greeter || sessionUid == (uid_t)-1
+		|| sender_uid == sessionUid;
+}
+
+
+static void
+handle_register_app(BPrivate::KMessage& kmsg, uid_t sender_uid)
+{
+	if (!sender_may_control_session(sender_uid)) {
+		fprintf(stderr, "janus: B_JANUS_REGISTER_APP rejected from uid=%u\n",
+			(unsigned)sender_uid);
+		return;
+	}
+
 	const char* name = NULL;
 	const char* signature = NULL;
 	int32 pid = -1;
@@ -304,7 +341,8 @@ handle_register_app(BPrivate::KMessage& kmsg)
 			|| kmsg.FindString("signature", &signature) != B_OK
 			|| kmsg.FindInt32("pid", &pid) != B_OK
 			|| kmsg.FindInt32("port", &port) != B_OK
-			|| name == NULL || signature == NULL)
+			|| name == NULL || signature == NULL
+			|| name[0] == '\0' || strchr(name, '/') != NULL)
 		return;
 
 	sAppsLock.Lock();
@@ -321,15 +359,25 @@ handle_register_app(BPrivate::KMessage& kmsg)
 	}
 	sAppsLock.Unlock();
 
-	// mount_server needs the login's registrar; start it once it exists.
-	if (strcmp(name, "registrar") == 0)
-		mount_server_registrar_ready();
+	// mount_server needs the login's registrar: mark the roster live, and
+	// retire a survivor of the last login so systemd brings a fresh one up
+	// against this registrar.
+	if (strcmp(name, "registrar") == 0) {
+		sRegistrarReady = true;
+		drop_stale_mount_server();
+	}
 }
 
 
 static void
-handle_unregister_app(BPrivate::KMessage& kmsg)
+handle_unregister_app(BPrivate::KMessage& kmsg, uid_t sender_uid)
 {
+	if (!sender_may_control_session(sender_uid)) {
+		fprintf(stderr, "janus: B_JANUS_UNREGISTER_APP rejected from uid=%u\n",
+			(unsigned)sender_uid);
+		return;
+	}
+
 	const char* signature = NULL;
 	int32 pid = -1;
 	if (kmsg.FindString("signature", &signature) != B_OK
@@ -402,8 +450,32 @@ handle_launch_job(BPrivate::KMessage& kmsg, uid_t sender_uid)
 		}
 	}
 	if (ks == NULL) {
-		fprintf(stderr, "janus: unknown server: %s\n", name);
-		BPrivate::KMessage reply(B_NAME_NOT_FOUND);
+		// Everything else belongs to the login: hand the job to that
+		// session's janus_session so systemctl and the fan-out share one
+		// instance instead of janus forking a second root copy.
+		sSessionLock.Lock();
+		char control[64];
+		strlcpy(control, sSession.controlPort, sizeof(control));
+		sSessionLock.Unlock();
+
+		port_id sessionPort = control[0] != '\0' ? find_port(control) : -1;
+		if (sessionPort >= 0) {
+			BPrivate::KMessage fwd(BPrivate::B_LAUNCH_JOB);
+			fwd.AddString("name", name);
+			if (fwd.SendTo(sessionPort, -1, kmsg.ReplyPort(),
+					kmsg.ReplyToken()) >= B_OK)
+				return;
+		}
+		// No session yet: tell the caller to come back rather than fail.
+		BPrivate::KMessage reply(B_BUSY);
+		kmsg.SendReply(&reply);
+		return;
+	}
+
+	// mount_server attaches to the login's registrar roster; the unit
+	// starts it, but only once that registrar has registered.
+	if (strcmp(name, "mount_server") == 0 && !sRegistrarReady) {
+		BPrivate::KMessage reply(B_BUSY);
 		kmsg.SendReply(&reply);
 		return;
 	}
@@ -445,20 +517,18 @@ handle_launch_job(BPrivate::KMessage& kmsg, uid_t sender_uid)
 	if (pid == 0) {
 		close(fds[0]);
 
-		if (sDebugLogs) {
-			char logpath[256];
-			snprintf(logpath, sizeof(logpath), "/var/log/%s.log", name);
-			int logfd = open(logpath, O_WRONLY | O_CREAT | O_APPEND, 0644);
-			if (logfd >= 0) {
-				dup2(logfd, STDOUT_FILENO);
-				dup2(logfd, STDERR_FILENO);
-				close(logfd);
-			}
-		}
+		// stdout/stderr stay inherited: a unit-launched server reaches
+		// the journal, and everything else lands in janus.service's stream.
 
 		char buf[32];
 		snprintf(buf, sizeof(buf), "%d", fds[1]);
 		setenv("JANUS_READY_FD", buf, 1);
+
+		// A crash of a server janus restarts leaves a record, not a Terminal.
+		if (strcmp(name, "mount_server") == 0) {
+			snprintf(buf, sizeof(buf), "%d", (int)getpid());
+			setenv("VOS_SUPERVISED", buf, 1);
+		}
 
 		setenv("XDG_SESSION_TYPE",    "vos",       1);
 		setenv("XDG_DATA_DIRS",   "/system/data:/usr/local/share:/usr/share", 0);
@@ -812,6 +882,10 @@ launch_unlock_app()
 		if (setgroups(count, groups) != 0 || setgid(gid) != 0
 				|| setuid(uid) != 0)
 			_exit(127);
+		// A crashed locker leaves through the crash handler, not a Terminal.
+		char self[16];
+		snprintf(self, sizeof(self), "%d", (int)getpid());
+		setenv("VOS_SUPERVISED", self, 1);
 		execl(path, "vitruvian-login", "--unlock", NULL);
 		_exit(127);
 	}
@@ -855,6 +929,61 @@ notify_session_lock_watchers()
 		return;
 
 	write_port(watchers, BPrivate::B_JANUS_SESSION_LOCKED, NULL, 0);
+}
+
+
+// logind is the seat authority, and its hints are what loginctl reports
+// for the login's session. janus runs outside that session, so ask for
+// it by the pid of the janus_session that opened it via pam_systemd.
+static void
+set_session_hint(sd_bus* bus, const char* path, const char* member, bool value)
+{
+	sd_bus_error error = SD_BUS_ERROR_NULL;
+	int r = sd_bus_call_method(bus, "org.freedesktop.login1", path,
+		"org.freedesktop.login1.Session", member, &error, NULL, "b",
+		value ? 1 : 0);
+	if (r < 0)
+		fprintf(stderr, "janus: %s(%d): %s\n", member, (int)value,
+			error.message != NULL ? error.message : strerror(-r));
+	sd_bus_error_free(&error);
+}
+
+
+static void
+report_session_hints(bool locked)
+{
+	sSessionLock.Lock();
+	pid_t sessionPid = sSession.pid;
+	sSessionLock.Unlock();
+	if (sessionPid <= 0)
+		return;
+
+	sd_bus* bus = NULL;
+	if (sd_bus_open_system(&bus) < 0)
+		return;
+
+	const char* path = NULL;
+	sd_bus_error error = SD_BUS_ERROR_NULL;
+	sd_bus_message* reply = NULL;
+	int r = sd_bus_call_method(bus, "org.freedesktop.login1",
+		"/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+		"GetSessionByPID", &error, &reply, "u", (uint32_t)sessionPid);
+	if (r >= 0)
+		sd_bus_message_read(reply, "o", &path);
+	else
+		fprintf(stderr, "janus: GetSessionByPID(%d): %s\n",
+			(int)sessionPid,
+			error.message != NULL ? error.message : strerror(-r));
+	sd_bus_message_unref(reply);
+	sd_bus_error_free(&error);
+
+	if (path != NULL) {
+		set_session_hint(bus, path, "SetLockedHint", locked);
+		// A locked session takes no input: logind should treat it as
+		// idle too, or an idle timeout cannot see it.
+		set_session_hint(bus, path, "SetIdleHint", locked);
+	}
+	sd_bus_flush_close_unref(bus);
 }
 
 
@@ -923,6 +1052,7 @@ handle_lock_session(BPrivate::KMessage& kmsg, uid_t sender_uid)
 	sUnlockFailures = 0;
 	sUnlockLockedUntil = 0;
 	notify_session_lock_watchers();
+	report_session_hints(true);
 
 	BPrivate::KMessage reply(B_OK);
 	kmsg.SendReply(&reply);
@@ -1006,6 +1136,7 @@ handle_unlock_auth(BPrivate::KMessage& kmsg, uid_t sender_uid)
 	}
 
 	sScreenLocked = false;
+	report_session_hints(false);
 	printf("janus: session unlocked for %s\n", user);
 
 	BPrivate::KMessage reply(B_OK);
@@ -1093,33 +1224,45 @@ copy_attributes(int srcFd, int dstFd)
 }
 
 
+// Root creates these files inside a directory the user controls, so every
+// step is relative to a descriptor and refuses symbolic links.
+static int
+open_dir_at(int parentFd, const char* name, uid_t uid, gid_t gid)
+{
+	if (mkdirat(parentFd, name, 0755) < 0 && errno != EEXIST)
+		return -1;
+
+	int fd = openat(parentFd, name,
+		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+
+	if (fchown(fd, uid, gid) < 0) { /* best effort */ }
+	return fd;
+}
+
+
 static void
-copy_settings_file(const char* srcPath, const char* dstDir,
-	const char* fileName, uid_t uid, gid_t gid)
+copy_settings_file(const char* srcPath, int dstDirFd, const char* fileName,
+	uid_t uid, gid_t gid)
 {
 	int src = open(srcPath, O_RDONLY | O_CLOEXEC);
 	if (src < 0)
 		return;
 
-	if (mkdir(dstDir, 0755) < 0 && errno != EEXIST) {
+	int dst = openat(dstDirFd, fileName,
+		O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+	if (dst < 0) {
 		close(src);
 		return;
 	}
-	if (chown(dstDir, uid, gid) < 0) { /* best effort */ }
 
-	// Truncation only makes open() fail below.
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wformat-truncation"
-#endif
-	char dstPath[PATH_MAX];
-	snprintf(dstPath, sizeof(dstPath), "%s/%s", dstDir, fileName);
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
-	int dst = open(dstPath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	if (dst < 0) {
+	// A hard link to someone else's file must not be truncated.
+	struct stat st;
+	if (fstat(dst, &st) < 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| ftruncate(dst, 0) < 0) {
 		close(src);
+		close(dst);
 		return;
 	}
 
@@ -1136,8 +1279,8 @@ copy_settings_file(const char* srcPath, const char* dstDir,
 done:
 	copy_attributes(src, dst);
 	close(src);
+	if (fchown(dst, uid, gid) < 0) { /* best effort */ }
 	close(dst);
-	if (chown(dstPath, uid, gid) < 0) { /* best effort */ }
 }
 
 
@@ -1147,16 +1290,20 @@ seed_user_settings_from_preauth(const char* userHome, uid_t uid, gid_t gid)
 	if (userHome == NULL || userHome[0] == '\0')
 		return;
 
-	char configDir[PATH_MAX];
-	char settingsDir[PATH_MAX];
-	snprintf(configDir,   sizeof(configDir),   "%s/config", userHome);
-	snprintf(settingsDir, sizeof(settingsDir), "%s/config/settings", userHome);
+	int homeFd = open(userHome,
+		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (homeFd < 0)
+		return;
 
-	if (mkdir(configDir, 0755) < 0 && errno != EEXIST) return;
-	if (chown(configDir, uid, gid) < 0) { /* best effort */ }
+	int configFd = open_dir_at(homeFd, "config", uid, gid);
+	close(homeFd);
+	if (configFd < 0)
+		return;
 
-	if (mkdir(settingsDir, 0755) < 0 && errno != EEXIST) return;
-	if (chown(settingsDir, uid, gid) < 0) { /* best effort */ }
+	int settingsFd = open_dir_at(configFd, "settings", uid, gid);
+	close(configFd);
+	if (settingsFd < 0)
+		return;
 
 	static const char* kSrcDir = "/system/login/config/settings";
 
@@ -1172,40 +1319,40 @@ seed_user_settings_from_preauth(const char* userHome, uid_t uid, gid_t gid)
 
 	for (size_t i = 0; i < sizeof(kFiles) / sizeof(kFiles[0]); i++) {
 		char src[PATH_MAX];
-		char dstDir[PATH_MAX];
+		int dirFd = settingsFd;
 
 		if (kFiles[i].subDir[0] != '\0') {
 			snprintf(src, sizeof(src), "%s/%s/%s", kSrcDir,
 				kFiles[i].subDir, kFiles[i].name);
-			snprintf(dstDir, sizeof(dstDir), "%s/config/settings/%s",
-				userHome, kFiles[i].subDir);
-		} else {
+			dirFd = open_dir_at(settingsFd, kFiles[i].subDir, uid, gid);
+			if (dirFd < 0)
+				continue;
+		} else
 			snprintf(src, sizeof(src), "%s/%s", kSrcDir, kFiles[i].name);
-			snprintf(dstDir, sizeof(dstDir), "%s", settingsDir);
-		}
 
-		copy_settings_file(src, dstDir, kFiles[i].name, uid, gid);
+		copy_settings_file(src, dirFd, kFiles[i].name, uid, gid);
+		if (dirFd != settingsFd)
+			close(dirFd);
 	}
+
+	close(settingsFd);
 }
 
 
 static void
 jdbg(const char* fmt, ...)
 {
-	FILE* f = fopen("/var/log/janus-dbg.log", "a");
-	if (f == NULL)
-		return;
+	// janus.service's stderr is the journal; keep the monotonic stamp so
+	// ordering against the servers' own lines stays visible.
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
-	fprintf(f, "[%ld.%03ld] ", (long)ts.tv_sec, ts.tv_nsec / 1000000);
+	fprintf(stderr, "[%ld.%03ld] ", (long)ts.tv_sec, ts.tv_nsec / 1000000);
 	va_list ap;
 	va_start(ap, fmt);
-	vfprintf(f, fmt, ap);
+	vfprintf(stderr, fmt, ap);
 	va_end(ap);
-	fputc('\n', f);
-	fflush(f);
-	fsync(fileno(f));
-	fclose(f);
+	fputc('\n', stderr);
+	fflush(stderr);
 }
 
 
@@ -1314,6 +1461,8 @@ session_transition_thread(void* arg)
 	strlcpy(sSession.user, t->user, sizeof(sSession.user));
 	sSession.greeter = t->greeter;
 	sSession.controlPort[0] = '\0';
+	// The new login's registrar has not registered yet.
+	sRegistrarReady = false;
 	struct passwd* pw = getpwnam(t->user);
 	if (pw != NULL) {
 		strlcpy(sSession.home, pw->pw_dir, sizeof(sSession.home));
@@ -1908,18 +2057,24 @@ launch_daemon_thread(void* /*data*/)
 			} else if (kmsg.What() == BPrivate::B_JANUS_SESSION_HELLO) {
 				handle_session_hello(kmsg, mi.sender_team);
 			} else if (kmsg.What() == BPrivate::B_JANUS_REGISTER_APP) {
-				handle_register_app(kmsg);
+				handle_register_app(kmsg, mi.sender);
 			} else if (kmsg.What() == BPrivate::B_JANUS_UNREGISTER_APP) {
-				handle_unregister_app(kmsg);
+				handle_unregister_app(kmsg, mi.sender);
 			}
 		} else {
 			BMessage* msg = new BMessage();
-			if (bufSize > 0 && msg->Unflatten((const char*)buf) == B_OK) {
+			BMemoryIO flat(buf, bufSize > 0 ? (size_t)bufSize : 0);
+			if (bufSize > 0 && msg->Unflatten(&flat) == B_OK) {
 				switch (msg->what) {
 					case BPrivate::B_GET_LAUNCH_DATA:
 						handle_get_launch_data(msg);
 						break;
 					case BPrivate::B_REG_SHUTDOWN_FINISHED: {
+						if (!sender_may_control_session(mi.sender)) {
+							fprintf(stderr, "janus: shutdown request rejected "
+								"from uid=%u\n", (unsigned)mi.sender);
+							break;
+						}
 						bool reboot = false;
 						msg->FindBool("reboot", &reboot);
 						jdbg("MSG B_REG_SHUTDOWN_FINISHED received reboot=%d",
@@ -1959,6 +2114,7 @@ init_launch_daemon_port()
 			strerror(errno));
 		return false;
 	}
+	_kern_port_set_visible(sLaunchPort, 1);
 
 	thread_id t = spawn_thread(launch_daemon_thread, "janus:launch_daemon",
 		B_NORMAL_PRIORITY, NULL);
@@ -1975,60 +2131,65 @@ init_launch_daemon_port()
 }
 
 
+// mount_server attaches to the login's registrar roster, so it is brought up
+// again whenever a registrar registers: a survivor of the last login holds a
+// dead roster, and one that died with the session leaves the unit marked
+// active. The unit owns it, restart it through systemd: a clean SIGTERM exit
+// would not trigger Restart=on-failure.
 static void
-spawn_mount_server()
+drop_stale_mount_server()
 {
-	BPrivate::KMessage req(BPrivate::B_LAUNCH_JOB);
-	req.AddString("name", "mount_server");
-	BPrivate::KMessage reply;
-	req.SendTo(sLaunchPort, -1, &reply, 5000000LL, 15000000LL, getpid());
-}
-
-
-// Runs detached: answering B_LAUNCH_JOB inline would deadlock the reply.
-static void*
-mount_server_restart_thread(void*)
-{
-	const char* signature = NULL;
-	for (int i = 0; kKnownServers[i].name != NULL; i++) {
-		if (strcmp(kKnownServers[i].name, "mount_server") == 0) {
-			signature = kKnownServers[i].signature;
-			break;
-		}
+	pid_t pid = fork();
+	if (pid == 0) {
+		execlp("systemctl", "systemctl", "restart", "--no-block",
+			"mount_server.service", (char*)NULL);
+		fprintf(stderr, "janus: execl(systemctl) for mount_server "
+			"restart: %s\n", strerror(errno));
+		_exit(127);
 	}
-
-	sAppsLock.Lock();
-	int idx = (signature != NULL) ? find_app_by_sig(signature) : -1;
-	pid_t old = (idx >= 0) ? sApps[idx].pid : -1;
-	sAppsLock.Unlock();
-
-	// A survivor of the last login holds a dead be_roster; kill it.
-	if (old > 0) {
-		kill(old, SIGTERM);
-		// Races daemon_loop()'s reaper; ECHILD is fine too.
-		for (int waitMs = 0; waitMs < 2000; waitMs += 20) {
-			if (waitpid(old, NULL, WNOHANG) != 0)
-				break;
-			usleep(20 * 1000);
-		}
-		invalidate_app_by_pid(old);
-	}
-
-	spawn_mount_server();
-	return NULL;
-}
-
-
-static void
-mount_server_registrar_ready()
-{
-	pthread_t th;
-	if (pthread_create(&th, NULL, mount_server_restart_thread, NULL) != 0) {
-		fprintf(stderr, "janus: mount_server restart thread: %s\n",
+	if (pid < 0)
+		fprintf(stderr, "janus: fork for mount_server restart: %s\n",
 			strerror(errno));
-		return;
+}
+
+
+// Burst limit shared by the units janus supervises: five restarts in 30 s,
+// the wait before each doubling up to 8 s.
+static const RestartPolicy kSupervisedPolicy = { 5, 30 * 1000000LL,
+	8 * 1000000LL };
+
+struct RestartState {
+	bigtime_t windowStart;
+	int       attempts;
+	bigtime_t due;
+};
+
+static RestartState sMountRestart;
+static RestartState sGreeterRestart;
+
+
+// Charges one restart against the policy; false once the budget is spent.
+static bool
+schedule_supervised_restart(RestartState& state, const char* what)
+{
+	bigtime_t now = system_time();
+	if (restart_window_expired(now, state.windowStart,
+			kSupervisedPolicy.windowUsec)) {
+		state.windowStart = now;
+		state.attempts = 0;
 	}
-	pthread_detach(th);
+	if (!restart_within_budget(state.attempts, &kSupervisedPolicy)) {
+		fprintf(stderr, "janus: %s keeps dying; not restarting it again "
+			"for now\n", what);
+		return false;
+	}
+	state.attempts++;
+	bigtime_t delay = restart_delay_usec(state.attempts,
+		kSupervisedPolicy.maxDelayUsec);
+	state.due = now + delay;
+	fprintf(stderr, "janus: %s died; restart %d/%d in %" B_PRId64 " s\n", what,
+		state.attempts, kSupervisedPolicy.budget, delay / 1000000);
+	return true;
 }
 
 
@@ -2056,21 +2217,49 @@ daemon_loop()
 			lastPing = system_time();
 		}
 
+		if (!sShuttingDown && sMountRestart.due != 0
+				&& system_time() >= sMountRestart.due) {
+			sMountRestart.due = 0;
+			if (!mount_server_running())
+				drop_stale_mount_server();
+		}
+		if (!sShuttingDown && sGreeterRestart.due != 0
+				&& system_time() >= sGreeterRestart.due) {
+			sGreeterRestart.due = 0;
+			if (!sTransitionActive)
+				spawn_session_transition("vos_login", true);
+		}
+
 		pid_t reaped;
-		while (!sShuttingDown && (reaped = waitpid(-1, NULL, WNOHANG)) > 0) {
+		int status = 0;
+		while (!sShuttingDown
+				&& (reaped = waitpid(-1, &status, WNOHANG)) > 0) {
+			bool mountServer = app_is_mount_server(reaped);
 			invalidate_app_by_pid(reaped);
+
+			// SIGTERM is systemd stopping the unit, not a crash.
+			bool stopped = WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM;
+			if (mountServer && !stopped && exit_warrants_restart(status)) {
+				schedule_supervised_restart(sMountRestart, "mount_server");
+				continue;
+			}
 
 			// A user session that ended on its own (its window server
 			// went away) returns to the greeter.
 			if (sTransitionActive)
 				continue;
 			sSessionLock.Lock();
-			bool ended = reaped == sSession.pid && !sSession.greeter;
+			bool isSession = reaped == sSession.pid;
+			bool greeter = sSession.greeter;
 			sSessionLock.Unlock();
-			if (ended) {
+			if (isSession && !greeter) {
 				fprintf(stderr, "janus: session pid=%d ended; "
 					"returning to greeter\n", (int)reaped);
 				spawn_session_transition("vos_login", true);
+			} else if (isSession && exit_warrants_restart(status)) {
+				// A greeter that died leaves the seat without a login
+				// screen.
+				schedule_supervised_restart(sGreeterRestart, "greeter");
 			}
 		}
 	}
@@ -2117,7 +2306,6 @@ main(int argc, char** argv)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	setvbuf(stderr, NULL, _IONBF, 0);
 
-	sDebugLogs = kernel_cmdline_has("vitruvian.sshdebug");
 
 	signal(SIGTERM, sig_handler);
 	signal(SIGINT,  sig_handler);
@@ -2163,7 +2351,8 @@ main(int argc, char** argv)
 
 	sd_notify(0, "READY=1");
 
-	// mount_server needs the login's registrar; see mount_server_registrar_ready().
+	// mount_server starts from its own unit once the login's registrar
+	// registers (see handle_register_app).
 
 	if (sSystemMode && haveIdentity) {
 		// A janus restarted during a reboot must not flash the greeter.

@@ -252,6 +252,17 @@ BitmapManager::CreateBitmap(ClientMemoryAllocator* allocator,
 		return NULL;
 	}
 
+	// The size comes from the client: a wrapped or empty length would leave
+	// a bitmap that claims more pixels than it owns.
+	static const uint32 kMaxBitmapBytes = 1U << 30;
+	uint32 bitsLength = bitmap->BitsLength();
+	if (bitsLength == 0 || bitsLength > kMaxBitmapBytes) {
+		if (overlayToken != NULL)
+			hwInterface.ReleaseOverlayChannel(overlayToken);
+		delete bitmap;
+		return NULL;
+	}
+
 	uint8* buffer = NULL;
 
 #ifdef HAVE_GBM
@@ -309,8 +320,11 @@ BitmapManager::CreateBitmap(ClientMemoryAllocator* allocator,
 			buffer = (uint8*)overlay->OverlayBuffer()->buffer;
 			if (_allocationFlags)
 				*_allocationFlags = kFramebuffer;
-		} else
+		} else {
 			delete overlay;
+			if (overlay == NULL && overlayToken != NULL)
+				hwInterface.ReleaseOverlayChannel(overlayToken);
+		}
 	} else if (allocator != NULL) {
 		// standard bitmaps
 		buffer = (uint8*)bitmap->fClientMemory.Allocate(allocator,
@@ -323,7 +337,7 @@ BitmapManager::CreateBitmap(ClientMemoryAllocator* allocator,
 		}
 	} else {
 		// server side only bitmaps
-		buffer = (uint8*)malloc(bitmap->BitsLength());
+		buffer = new(std::nothrow) uint8[bitmap->BitsLength()];
 		if (buffer != NULL) {
 			bitmap->fMemory = NULL;
 
@@ -349,11 +363,11 @@ BitmapManager::CreateBitmap(ClientMemoryAllocator* allocator,
 		// indicate this is needed
 	} else {
 		// Allocation failed for buffer or bitmap list. Only the
-		// plain heap path owns a malloc'd buffer; area- and
+		// plain heap path owns a new[] buffer; area- and
 		// GBM-backed buffers are released with their memory object
 		// when the bitmap is deleted.
 		if (bitmap->fMemory == NULL)
-			free(buffer);
+			delete[] buffer;
 		delete bitmap;
 		bitmap = NULL;
 	}
@@ -378,6 +392,16 @@ BitmapManager::CloneFromClient(area_id clientArea, size_t areaOffset,
 	}
 	int8* buffer = (int8*)memory->Clone(clientArea, areaOffset);
 	if (buffer == NULL) {
+		delete memory;
+		return NULL;
+	}
+
+	// The client's area must hold the whole bitmap at the given offset.
+	area_info areaInfo;
+	uint32 bitsLength = bitmap->BitsLength();
+	if (bitsLength == 0 || get_area_info(memory->Area(), &areaInfo) != B_OK
+		|| areaOffset > areaInfo.size
+		|| bitsLength > areaInfo.size - areaOffset) {
 		delete memory;
 		return NULL;
 	}

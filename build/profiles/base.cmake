@@ -38,12 +38,24 @@ set(INPUT_SERVER_FILTERS
 ImageInclude("/system/add-ons/input_server/filters" ${INPUT_SERVER_FILTERS})
 
 
-# BGLView prefers mesa_egl and falls back to mesa_surfaceless without a
-# usable render node.
+# BGLView ranks every add-on by its own probe and tries best first;
+# the list here is what the image ships. The Tegra plugins build on
+# every architecture but ship only when the Tegra lane asks for them,
+# so default images (including non-Tegra arm64) stay exactly as they
+# were; their factories would refuse the hardware anyway. The L4T
+# libraries themselves cannot be installed from a non-Jetson chroot
+# (nvidia-l4t-core refuses off-target), so the lane documents them as
+# an on-device step instead of an image package list.
+option(VOS_TEGRA_IMAGE
+	"Ship the NVIDIA Tegra GL renderer and buffer backend" OFF)
+
 set(OPENGL_RENDERERS
 	mesa_egl
 	mesa_surfaceless
 )
+if(VOS_TEGRA_IMAGE AND TARGET tegra_egl)
+	list(APPEND OPENGL_RENDERERS tegra_egl)
+endif()
 ImageInclude("/system/add-ons/opengl" ${OPENGL_RENDERERS})
 
 
@@ -53,6 +65,20 @@ set(ACCOUNT_PROVIDER_ADDONS
 	Oauth2Provider
 )
 ImageInclude("/system/add-ons/accounts" ${ACCOUNT_PROVIDER_ADDONS})
+# Buffer layer backends: probed and ranked by the accel roster, area
+# fallback lives inside libaccel and needs no add-on. Both kits and
+# add-ons are gated on their find_package probes, so the image only
+# ships what the tree actually built.
+set(ACCEL_BACKENDS)
+if(TARGET accel_gbm)
+	list(APPEND ACCEL_BACKENDS accel_gbm)
+endif()
+if(VOS_TEGRA_IMAGE AND TARGET accel_tegra)
+	list(APPEND ACCEL_BACKENDS accel_tegra)
+endif()
+if(ACCEL_BACKENDS)
+	ImageInclude("/system/add-ons/accel" ${ACCEL_BACKENDS})
+endif()
 
 
 set(SYSTEM_LIBS
@@ -262,6 +288,12 @@ foreach(_translator ${SYSTEM_TRANSLATORS})
     )
 endforeach()
 
+# The Screenshot app finds its command line helper by signature.
+list(APPEND _ARRANGE_CMDS
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${_FINAL}/usr/bin"
+    COMMAND cp -a "${_FLAT}/screenshot_cli" "${_FINAL}/usr/bin/screenshot"
+)
+
 # The welcome page shows the book icon (also on its Desktop link).
 # BEOS:ICON is the 'VICN' type code followed by the HVIF data.
 file(READ "${CMAKE_SOURCE_DIR}/data/artwork/icons/Misc_Book.hvif" _WELCOME_ICON HEX)
@@ -302,7 +334,7 @@ list(APPEND _ARRANGE_CMDS
 
 add_custom_target(apps_attrs ALL
     ${_ARRANGE_CMDS}
-    DEPENDS screenshot_cli ${SYSTEM_APPS} ${SYSTEM_APPS_UNLISTED} ${SYSTEM_APPS_PREFS} ${DESKBAR_DEMOS_TARGETS} ${DESKBAR_APPLETS} ${CORE_APPLICATIONS} ${SYSTEM_SERVERS} ${SYSTEM_PREFERENCES_TARGETS} ${TRACKER_ADDONS} ${SYSTEM_TRANSLATORS} web
+    DEPENDS ${SYSTEM_APPS} ${SYSTEM_APPS_UNLISTED} ${SYSTEM_APPS_PREFS} ${DESKBAR_DEMOS_TARGETS} ${DESKBAR_APPLETS} ${CORE_APPLICATIONS} ${SYSTEM_SERVERS} ${SYSTEM_PREFERENCES_TARGETS} ${TRACKER_ADDONS} ${SYSTEM_TRANSLATORS} screenshot_cli web
     COMMENT "Packaging app attrs"
     VERBATIM
 )

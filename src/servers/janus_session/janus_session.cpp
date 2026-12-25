@@ -3,9 +3,8 @@
  * Distributed under the terms of the GPL License.
  */
 
-// janus_session — bounded-lifetime login layer of the janus split; forked
-// fresh per login, owns that login's PAM session, seat, and fan-out.
-// See janus-session-leader-redesign-plan.md for the full design.
+// janus_session: bounded-lifetime login layer of the janus split, forked
+// fresh per login. Owns that login's PAM session, seat, and fan-out.
 
 #include <dirent.h>
 #include <errno.h>
@@ -38,6 +37,7 @@ extern "C" {
 #include <security/pam_appl.h>
 
 #include <File.h>
+#include <DataIO.h>
 #include <Message.h>
 
 #include <locale/LinuxLocale.h>
@@ -55,10 +55,11 @@ extern "C" {
 
 #include <LaunchDaemonDefs.h>
 #include <MessengerPrivate.h>
+#include <NexusNamespace.h>
 #include <RegistrarDefs.h>
 #include <syscalls.h>
 
-#include "supervision_rules.h"
+#include <SupervisionRules.h>
 
 
 // The login's own fan-out, direct children of this process. Excludes
@@ -68,24 +69,35 @@ struct KnownServer {
 	const char* signature;
 	bool        needs_drm;
 	bool        essential;
+	// A crash shows a Terminal and the restart waits for it to close.
+	bool        crash_window;
+	// NULL takes the default burst limit below.
+	const RestartPolicy* restart;
 };
+
+// 5 restarts inside 30 s, then give up for this login; each wait doubles
+// from a second up to the cap.
+static const RestartPolicy kDefaultRestartPolicy = { 5, 30 * 1000000LL, 8 * 1000000LL };
+// The window server is the whole session: shorter cap so a black screen
+// comes back inside the same half minute.
+static const RestartPolicy kDisplayRestartPolicy = { 5, 30 * 1000000LL, 4 * 1000000LL };
 
 static const KnownServer kFanOutServers[] = {
 	// A relaunched registrar keeps no roster: live apps never re-register
 	// with it, so only future launches show up until they restart.
-	{ "registrar",           B_REGISTRAR_SIGNATURE,                     false, true  },
-	{ "app_server",          "application/x-vnd.vos-app_server",      true,  true  },
+	{ "registrar",           B_REGISTRAR_SIGNATURE,                     false, true,  false, NULL },
+	{ "app_server",          "application/x-vnd.vos-app_server",      true,  true,  false, &kDisplayRestartPolicy },
 	// Relaunching input_server mid-session strands the pointer: it cannot
 	// re-attach the cursor channel it inherited from app_server at login.
-	{ "input_server",        "application/x-vnd.Be-input_server",       false, false },
-	{ "notification_server", "application/x-vnd.vos-notification_server", false, true },
-	{ "keystore_server",     "application/x-vnd.vos-keystore_server", false, false },
-	{ "vos-polkit-agent",    "application/x-vnd.vos-polkit-agent", false, false },
-	{ "Deskbar",             "application/x-vnd.Be-TSKB",               false, true  },
-	{ "Tracker",             "application/x-vnd.Be-TRAK",               false, false },
-	{ "vitruvian-login",     "application/x-vnd.vos-login",       false, false },
-	{ "FirstBootPrompt",     "application/x-vnd.vos-FirstBootPrompt", false, false },
-	{ NULL, NULL, false, false }
+	{ "input_server",        "application/x-vnd.Be-input_server",       false, false, false, NULL },
+	{ "notification_server", "application/x-vnd.vos-notification_server", false, true, true, NULL },
+	{ "keystore_server",     "application/x-vnd.vos-keystore_server", false, true,  true, NULL },
+	{ "vos-polkit-agent",    "application/x-vnd.vos-polkit-agent", false, true,  true, NULL },
+	{ "Deskbar",             "application/x-vnd.Be-TSKB",               false, true,  true, NULL },
+	{ "Tracker",             "application/x-vnd.Be-TRAK",               false, true,  true, NULL },
+	{ "vitruvian-login",     "application/x-vnd.vos-login",       false, false, false, NULL },
+	{ "FirstBootPrompt",     "application/x-vnd.vos-FirstBootPrompt", false, false, false, NULL },
+	{ NULL, NULL, false, false, false, NULL }
 };
 
 #define JANUS_FANOUT_COUNT \
@@ -98,7 +110,6 @@ static uid_t sUserUid            = (uid_t)-1;
 static gid_t sUserGid            = (gid_t)-1;
 static bool  sGreeterMode        = false;
 static char  sRuntimeDir[PATH_MAX] = "";
-static bool  sDebugLogs          = false;
 
 
 static bool
@@ -340,6 +351,11 @@ static pthread_mutex_t sPendingLock = PTHREAD_MUTEX_INITIALIZER;
 static const bigtime_t kLaunchReadinessTimeoutUsec = 10 * 1000000LL;
 
 static port_id sLaunchPort = -1;
+
+// JANUS_SESSION_NS=1 runs session apps in a child port namespace of this
+// one, created at login. Off by default.
+static bool sSessionNs = false;
+static nexus_ns_token sSessionNsToken;
 static char    sLaunchPortName[64] = "";
 
 // libseat's logind backend drives an sd_bus connection that is not
@@ -349,6 +365,10 @@ static int              sDrmFd       = -1;
 static int              sDrmDeviceId = -1;
 static struct drm_extra_card sDrmExtras[DRM_MAX_EXTRA_CARDS];
 static int              sDrmExtraCount = 0;
+// Set once the GPU wait and the seat are done: until then a needs_drm
+// server would be relaunched with JANUS_FBDEV=1 on a machine that has a
+// card, which is not a session anybody can use.
+static volatile bool    sDrmReady      = false;
 static volatile bool    sSessionActive = false;
 static volatile bool    sRunning       = true;
 static volatile bool    sShuttingDown  = false;
@@ -769,6 +789,45 @@ apply_session_env(const char* name)
 
 // Fork+exec with privilege drop; this process never runs anything as root.
 // replyPort < 0 marks a supervised relaunch: nobody waits on a reply.
+
+// Written here and not only by janus_launch, so a supervised relaunch
+// after a crash leaves /run/vos/<name>.pid pointing at the live server.
+static void
+write_server_pid(const char* name, pid_t pid)
+{
+	mkdir("/run/vos", 0755);
+	char path[128];
+	snprintf(path, sizeof(path), "/run/vos/%s.pid", name);
+	FILE* f = fopen(path, "w");
+	if (f == NULL)
+		return;
+	fprintf(f, "%d\n", (int)pid);
+	fclose(f);
+}
+
+
+// The one live instance of name in this login, or 0. systemd's janus_launch
+// and a supervised relaunch must adopt it instead of forking a duplicate.
+static pid_t
+live_server_pid(const char* name)
+{
+	pid_t found = 0;
+
+	sAppsLock.Lock();
+	for (int i = 0; i < sAppCount; i++) {
+		if (sApps[i].pid > 0 && strcmp(sApps[i].name, name) == 0) {
+			found = sApps[i].pid;
+			break;
+		}
+	}
+	sAppsLock.Unlock();
+
+	if (found > 0 && kill(found, 0) != 0 && errno == ESRCH)
+		found = 0;
+	return found;
+}
+
+
 static void
 launch_fanout_server(const KnownServer* ks, port_id replyPort, int32 replyToken,
 	bool restarted)
@@ -819,20 +878,19 @@ launch_fanout_server(const KnownServer* ks, port_id replyPort, int32 replyToken,
 	if (pid == 0) {
 		close(fds[0]);
 
-		if (sDebugLogs) {
-			char logpath[256];
-			snprintf(logpath, sizeof(logpath), "/var/log/%s.log", name);
-			int logfd = open(logpath, O_WRONLY | O_CREAT | O_APPEND, 0644);
-			if (logfd >= 0) {
-				dup2(logfd, STDOUT_FILENO);
-				dup2(logfd, STDERR_FILENO);
-				close(logfd);
-			}
-		}
+		// stdout/stderr stay inherited: the fan-out runs inside
+		// janus.service, so the journal holds every server's output.
 
 		char buf[32];
 		snprintf(buf, sizeof(buf), "%d", fds[1]);
 		setenv("JANUS_READY_FD", buf, 1);
+
+		// The crash handler then writes a record and leaves the restart to
+		// this supervisor instead of opening a Terminal.
+		snprintf(buf, sizeof(buf), "%d", (int)getpid());
+		setenv("VOS_SUPERVISED", buf, 1);
+		if (ks->crash_window && !sGreeterMode)
+			setenv("VOS_CRASH_WINDOW", "1", 1);
 
 		if (ks->needs_drm && sDrmFd >= 0) {
 			int ifd = dup(sDrmFd);
@@ -874,6 +932,11 @@ launch_fanout_server(const KnownServer* ks, port_id replyPort, int32 replyToken,
 				sUserHome, name, strerror(errno));
 		}
 
+		if (sSessionNs && _kern_ns_join(&sSessionNsToken) != B_OK) {
+			fprintf(stderr, "janus_session: ns join for %s failed\n", name);
+			_exit(126);
+		}
+
 		execl(path, name, NULL);
 		fprintf(stderr, "janus_session: execl(%s) failed: %s\n", path, strerror(errno));
 		_exit(127);
@@ -907,6 +970,8 @@ launch_fanout_server(const KnownServer* ks, port_id replyPort, int32 replyToken,
 		return;
 	}
 
+	write_server_pid(name, pid);
+
 	pthread_mutex_lock(&sPendingLock);
 	for (int i = 0; i < JANUS_MAX_PENDING; i++) {
 		if (!sPending[i].active) {
@@ -931,6 +996,7 @@ launch_fanout_server(const KnownServer* ks, port_id replyPort, int32 replyToken,
 	if (replyPort >= 0) {
 		BPrivate::KMessage reply(B_OK);
 		reply.AddInt32("pid", (int32)pid);
+		reply.AddString("via", "/system/servers/janus_session");
 		reply.SendTo(replyPort, replyToken);
 	}
 }
@@ -966,6 +1032,25 @@ handle_launch_job(BPrivate::KMessage& kmsg, uid_t sender_uid)
 	if (ks == NULL) {
 		fprintf(stderr, "janus_session: unknown server: %s\n", name);
 		BPrivate::KMessage reply(B_NAME_NOT_FOUND);
+		kmsg.SendReply(&reply);
+		return;
+	}
+
+	// The fan-out, systemd's janus_launch and a supervised relaunch all
+	// arrive here: adopt the instance that is already up, never add one.
+	pid_t existing = live_server_pid(name);
+	if (existing > 0) {
+		BPrivate::KMessage reply(B_OK);
+		reply.AddInt32("pid", (int32)existing);
+		reply.AddString("via", "/system/servers/janus_session");
+		kmsg.SendReply(&reply);
+		return;
+	}
+
+	// Too early for a display server: the seat and the card are still
+	// coming up. B_BUSY makes janus_launch come back for it.
+	if (ks->needs_drm && !sDrmReady) {
+		BPrivate::KMessage reply(B_BUSY);
 		kmsg.SendReply(&reply);
 		return;
 	}
@@ -1102,8 +1187,10 @@ check_pending_launches()
 			continue;
 
 		BPrivate::KMessage reply(doneEntry->port >= 0 ? B_OK : B_ERROR);
-		if (doneEntry->port >= 0)
+		if (doneEntry->port >= 0) {
 			reply.AddInt32("pid", (int32)doneEntry->pid);
+			reply.AddString("via", "/system/servers/janus_session");
+		}
 		reply.SendTo(doneEntry->reply_port, doneEntry->reply_token);
 	}
 }
@@ -1192,7 +1279,8 @@ launch_port_dispatch()
 		}
 	} else {
 		BMessage* msg = new BMessage();
-		if (bufSize > 0 && msg->Unflatten((const char*)buf) == B_OK) {
+		BMemoryIO flat(buf, bufSize > 0 ? (size_t)bufSize : 0);
+		if (bufSize > 0 && msg->Unflatten(&flat) == B_OK) {
 			if (msg->what == BPrivate::B_GET_LAUNCH_DATA)
 				handle_get_launch_data(msg);
 			else if (msg->IsSourceWaiting()) {
@@ -1324,14 +1412,6 @@ drm_card_present()
 			return true;
 	}
 	return false;
-}
-
-
-static void
-ownToUser(const char* path)
-{
-	int result = chown(path, sUserUid, sUserGid);
-	(void)result;
 }
 
 
@@ -1716,19 +1796,37 @@ run_first_login_for_user()
 	free(entries);
 	free(groups);
 
-	char m[PATH_MAX + 32];
-	snprintf(m, sizeof(m), "%s/config", sUserHome);
-	mkdir(m, 0755);
-	ownToUser(m);
-	snprintf(m, sizeof(m), "%s/config/settings", sUserHome);
-	mkdir(m, 0755);
-	ownToUser(m);
-	snprintf(m, sizeof(m), "%s/config/settings/first_login", sUserHome);
-	int fd = open(m, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-	if (fd >= 0) {
-		close(fd);
-		ownToUser(m);
+	// The directories belong to the user: walk them by descriptor and refuse
+	// symbolic links, the ownership change runs with the session's privileges.
+	int dirFd = open(sUserHome,
+		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	static const char* const kDirs[] = { "config", "settings" };
+	for (size_t i = 0; dirFd >= 0 && i < 2; i++) {
+		if (mkdirat(dirFd, kDirs[i], 0755) < 0 && errno != EEXIST) {
+			close(dirFd);
+			dirFd = -1;
+			break;
+		}
+		int next = openat(dirFd, kDirs[i],
+			O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		close(dirFd);
+		dirFd = next;
+		if (dirFd >= 0) {
+			int result = fchown(dirFd, sUserUid, sUserGid);
+			(void)result;
+		}
 	}
+	if (dirFd < 0)
+		return;
+
+	int fd = openat(dirFd, "first_login",
+		O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+	if (fd >= 0) {
+		int result = fchown(fd, sUserUid, sUserGid);
+		(void)result;
+		close(fd);
+	}
+	close(dirFd);
 }
 
 
@@ -2053,6 +2151,9 @@ x_release_display()
 // D-Bus-activated services (portals, gvfs) start from the user manager, which
 // knows nothing of the display reserved here; without it GTK portal backends
 // fail with "cannot open display" and apps wait out the activation timeout.
+// The same goes for XDG_CONFIG_HOME (set in apply_session_env): dconf-service
+// would write ~/.config/dconf/user while the session's programs read
+// $XDG_CONFIG_HOME/dconf/user, so a GSettings change was never read back.
 static void
 x_export_env()
 {
@@ -2069,6 +2170,7 @@ x_export_env()
 		execlp("systemctl", "systemctl", "--user", "import-environment",
 			"DISPLAY", "XAUTHORITY", "LANG", "LANGUAGE", "LC_TIME",
 			"LC_NUMERIC", "LC_MONETARY", "LC_MEASUREMENT", "LC_PAPER",
+			"XDG_CONFIG_HOME",
 			getenv("GSK_RENDERER") != NULL ? "GSK_RENDERER" : (char*)NULL,
 			(char*)NULL);
 		_exit(127);
@@ -2180,15 +2282,7 @@ x_start_server()
 		return;
 	}
 	if (pid == 0) {
-		if (sDebugLogs) {
-			int logfd = open("/var/log/Xvitr.log",
-				O_WRONLY | O_CREAT | O_APPEND, 0644);
-			if (logfd >= 0) {
-				dup2(logfd, STDOUT_FILENO);
-				dup2(logfd, STDERR_FILENO);
-				close(logfd);
-			}
-		}
+		// Xvitr's output goes to the journal with the rest of the session.
 		fcntl(sXSocket, F_SETFD, 0);
 		apply_session_env("Xvitr");
 		if (!drop_to_user(groups, ngroups)) {
@@ -2455,12 +2549,8 @@ process_seat_request()
 
 
 // Supervised restarts: an essential fan-out server is relaunched on
-// death, kRestartBudget times per name per kRestartWindowUsec, then
-// given up on.
-static const bigtime_t kRestartDelayUsec  = 1 * 1000000LL;
-static const bigtime_t kRestartWindowUsec = 60 * 1000000LL;
-static const int       kRestartBudget     = 3;
-
+// death under its RestartPolicy (burst limit with backoff), then given
+// up on for this login.
 static bigtime_t sRestartDue[JANUS_FANOUT_COUNT];
 static int       sRestartAttempts[JANUS_FANOUT_COUNT];
 static bigtime_t sRestartWindow[JANUS_FANOUT_COUNT];
@@ -2524,7 +2614,7 @@ process_is_session_user(const char* pidName)
 }
 
 
-// True when a process of this login's own carries name; used to avoid
+// True when a process of this login's own carries name. Avoids
 // double-launching a server somebody else already revived.
 static bool
 process_running(const char* name)
@@ -2588,15 +2678,20 @@ schedule_restart(const char* name)
 		}
 
 		bigtime_t now = system_time();
-		if (sRestartWindow[i] == 0
-				|| now - sRestartWindow[i] > kRestartWindowUsec) {
+		const RestartPolicy* policy = kFanOutServers[i].restart != NULL
+			? kFanOutServers[i].restart : &kDefaultRestartPolicy;
+
+		if (restart_window_expired(now, sRestartWindow[i],
+				policy->windowUsec)) {
 			sRestartWindow[i]  = now;
 			sRestartAttempts[i] = 0;
 		}
-		if (sRestartAttempts[i] >= kRestartBudget) {
+		if (!restart_within_budget(sRestartAttempts[i], policy)) {
+			// The one line this is allowed: a server that cannot hold
+			// still stops here, and the rest of the login goes on.
 			fprintf(stderr, "janus_session: %s died %d times within "
-				"%" B_PRId64 " s; giving up\n", name, kRestartBudget,
-				kRestartWindowUsec / 1000000);
+				"%" B_PRId64 " s; not restarting\n", name,
+				policy->budget, policy->windowUsec / 1000000);
 			// A login without its window server is not a session: end
 			// it deliberately instead of limping headless.
 			if (strcmp(name, "app_server") == 0)
@@ -2605,10 +2700,11 @@ schedule_restart(const char* name)
 		}
 
 		sRestartAttempts[i]++;
-		sRestartDue[i] = now + kRestartDelayUsec;
+		bigtime_t delay = restart_delay_usec(sRestartAttempts[i],
+			policy->maxDelayUsec);
+		sRestartDue[i] = now + delay;
 		printf("janus_session: %s died; restart %d/%d in %" B_PRId64 " s\n",
-			name, sRestartAttempts[i], kRestartBudget,
-			kRestartDelayUsec / 1000000);
+			name, sRestartAttempts[i], policy->budget, delay / 1000000);
 		return;
 	}
 }
@@ -2834,8 +2930,6 @@ main(int argc, char** argv)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	setvbuf(stderr, NULL, _IONBF, 0);
 
-	sDebugLogs = kernel_cmdline_has("vitruvian.sshdebug");
-
 	setsid();
 	signal(SIGTERM, sig_handler);
 	signal(SIGINT,  SIG_IGN);
@@ -2858,6 +2952,14 @@ main(int argc, char** argv)
 	apply_session_proxy_env();
 	x_session_setup();
 
+	const char* nsOption = getenv("JANUS_SESSION_NS");
+	if (nsOption != NULL && nsOption[0] == '1') {
+		if (_kern_ns_create(&sSessionNsToken, NULL) == B_OK)
+			sSessionNs = true;
+		else
+			fprintf(stderr, "janus_session: ns create failed; flat\n");
+	}
+
 	sSeatWakeFd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	if (sSeatWakeFd < 0)
 		fprintf(stderr, "janus_session: eventfd: %s\n", strerror(errno));
@@ -2872,6 +2974,7 @@ main(int argc, char** argv)
 		fprintf(stderr, "janus_session: create_port failed: %s\n", strerror(errno));
 		teardown_and_exit();
 	}
+	_kern_port_set_visible(sLaunchPort, 1);
 
 	{
 		thread_id t = spawn_thread(launch_daemon_thread, "janus_session:launch",
@@ -2909,6 +3012,8 @@ main(int argc, char** argv)
 		fprintf(stderr, "janus_session: running without seat session\n");
 	else
 		open_drm_device();
+
+	sDrmReady = true;
 
 	spawn_fanout();
 	if (!sGreeterMode)

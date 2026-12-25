@@ -11,6 +11,8 @@
 
 #include "DecorManager.h"
 
+#include "AddOnPath.h"
+
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
@@ -89,10 +91,10 @@ DecorAddOn::AllocateWindowBehaviour(Window* window)
 }
 
 
-const DesktopListenerList&
-DecorAddOn::GetDesktopListeners()
+void
+DecorAddOn::AllocateDesktopListeners(Desktop* desktop,
+	DesktopListenerList& listeners)
 {
-	return fDesktopListeners;
 }
 
 
@@ -173,9 +175,7 @@ DecorManager::CleanupForWindow(Window* window)
 	if (fPreviewWindow == window && window != NULL){
 		fPreviewWindow = NULL;
 
-		if (fPreviewDecor != NULL)
-			unload_add_on(fPreviewDecor->ImageID());
-
+		_DestroyDecor(fPreviewDecor);
 		fPreviewDecor = NULL;
 	}
 }
@@ -216,17 +216,17 @@ DecorManager::PreviewDecorator(BString path, Window* window)
 	border.Include(&newBorder);
 	window->Desktop()->RebuildAndRedrawAfterWindowChange(window, border);
 
-	if (oldDecor != NULL)
-		unload_add_on(oldDecor->ImageID());
+	_DestroyDecor(oldDecor);
 
 	return B_OK;
 }
 
 
-const DesktopListenerList&
-DecorManager::GetDesktopListeners()
+void
+DecorManager::AllocateDesktopListeners(Desktop* desktop,
+	DesktopListenerList& listeners)
 {
-	return fCurrentDecor->GetDesktopListeners();
+	fCurrentDecor->AllocateDesktopListeners(desktop, listeners);
 }
 
 
@@ -248,15 +248,12 @@ DecorManager::SetDecorator(BString path, Desktop* desktop)
 	DecorAddOn* oldDecor = fCurrentDecor;
 
 	BString oldPath = fCurrentDecorPath;
-	image_id oldImage = fCurrentDecor->ImageID();
-
 	fCurrentDecor = newDecor;
 	fCurrentDecorPath = path.String();
 
 	if (desktop->ReloadDecor(oldDecor)) {
-		// now safe to unload all old decorator data
-		// saves us from deleting oldDecor...
-		unload_add_on(oldImage);
+		// every window has dropped its old decorator by now
+		_DestroyDecor(oldDecor);
 		_SaveSettingsToDisk();
 		return B_OK;
 	}
@@ -273,12 +270,30 @@ DecorManager::SetDecorator(BString path, Desktop* desktop)
 }
 
 
+void
+DecorManager::_DestroyDecor(DecorAddOn* decor)
+{
+	if (decor == NULL || decor == &fDefaultDecor)
+		return;
+
+	// the destructor lives in the add-on image, so delete before unloading
+	image_id image = decor->ImageID();
+	delete decor;
+	unload_add_on(image);
+}
+
+
 DecorAddOn*
 DecorManager::_LoadDecor(BString _path, status_t& error )
 {
 	if (_path == "Default") {
 		error = B_OK;
 		return &fDefaultDecor;
+	}
+
+	if (!is_add_on_path_allowed(_path.String(), "decorators")) {
+		error = B_NOT_ALLOWED;
+		return NULL;
 	}
 
 	BEntry entry(_path.String(), true);

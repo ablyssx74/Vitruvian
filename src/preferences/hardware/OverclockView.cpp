@@ -280,7 +280,7 @@ OverclockView::OverclockView()
 			"of this preflet.")))
 		.SetInsets(B_USE_SMALL_SPACING)
 		.View());
-	// Stubbed on purpose: the tab ships CPU and memory only for now.
+	// The tab ships CPU and memory only.
 	fGpuBox->Hide();
 
 	BButton* applyNow = new BButton("applynow", B_TRANSLATE("Apply now"),
@@ -643,9 +643,6 @@ OverclockView::_PopulateMemory()
 void
 OverclockView::_Tick()
 {
-	static int ticks = 0;
-	fprintf(stderr, "HWDBG tick %d govHidden=%d\n", ++ticks,
-		(int)fGovernorMenu->IsHidden());
 	CpufreqState cpu;
 	if (fBackend != NULL && !fBackend->IsBootConfig()
 		&& fBackend->GetCpu(cpu) && cpu.curKHz > 0) {
@@ -715,7 +712,7 @@ OverclockView::_StartHelper(const char* subcommand, bool spdOnly)
 
 	if (!spdOnly)
 		fStatusString->SetText(B_TRANSLATE(
-			"Waiting for authentication..."));
+			"Waiting for authentication…"));
 }
 
 
@@ -807,7 +804,7 @@ OverclockView::_Apply(bool persist)
 
 	fBusy = true;
 	_SetControlsEnabled(false);
-	fStatusString->SetText(B_TRANSLATE("Waiting for authentication..."));
+	fStatusString->SetText(B_TRANSLATE("Waiting for authentication…"));
 
 	thread_id thread = spawn_thread(_HelperThread, "overclock helper",
 		B_NORMAL_PRIORITY, job);

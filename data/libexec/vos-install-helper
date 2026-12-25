@@ -7,6 +7,41 @@ export PATH
 
 log() { printf '[vos-install-helper] %s\n' "$*" >&2; }
 
+# Shared with grub.d/35_vos-otheros, so the Installer's menu and the one
+# update-grub regenerates come from the same code. Tests point it at the
+# tree copy.
+_VOS_OTHEROS_MENU="${VOS_OTHEROS_MENU:-/usr/libexec/vos-otheros-menu}"
+
+# Records on the target whether other operating systems belong in the
+# boot menu. An upgrade keeps whatever the target already says; only a
+# fresh install takes the caller's choice, or the probe's default.
+_vos_otheros_record() {
+    _oo_root="$1"
+    _oo_dir="$_oo_root/etc/vos/other-os"
+    mkdir -p "$_oo_dir"
+    if [ "${_VOS_UPGRADE:-0}" -eq 1 ] && [ -f "$_oo_dir/menu" ]; then
+        log "upgrade: keeping the target's other-OS menu ($(head -n1 "$_oo_dir/menu"))"
+        return 0
+    fi
+    _oo_state="${_VOS_CFG_OTHEROS:-}"
+    if [ -n "$_oo_state" ]; then
+        log "other-OS menu: $_oo_state (as chosen)"
+    else
+        _oo_found="$("$_VOS_OTHEROS_MENU" count 2>/dev/null \
+            | sed -n 's/^count=//p')"
+        case "$_oo_found" in
+        ''|*[!0-9]*) _oo_found=0 ;;
+        esac
+        if [ "$_oo_found" -gt 0 ]; then
+            _oo_state=on
+        else
+            _oo_state=off
+        fi
+        log "other-OS menu: $_oo_found found, recording $_oo_state"
+    fi
+    printf '%s\n' "$_oo_state" > "$_oo_dir/menu"
+}
+
 # Read-only, root-free; runs before the lib is sourced, so self-contained.
 _do_partition_capabilities() {
     _requested="${1:-}"
@@ -821,6 +856,8 @@ EOF
         cp "$TARGET/usr/share/vos/grub/grub" "$TARGET/etc/default/grub"
     fi
 
+    _vos_otheros_record "$TARGET"
+
     # The installer passes the ESP the user chose; fall back to scanning
     # the target's own disk for one.
     _esp_part="${_VOS_CFG_ESP:-}"
@@ -975,10 +1012,23 @@ _write_shim_grubcfg() {
     # Read by _write_efi_stub.
     _SHIM_BOOTPFX="$_bootpfx"; _SHIM_FSINSMOD="$_fs_insmod"
 
+    # Other operating systems go after ours, and only when the choice
+    # recorded on the target says so. Same probe, same emit as
+    # grub.d/35_vos-otheros, so an update-grub run reproduces this.
+    _oo_otheros=""
+    if [ -x "$_VOS_OTHEROS_MENU" ] \
+            && [ -f "$_troot/etc/vos/other-os/menu" ] \
+            && [ "$(head -n1 "$_troot/etc/vos/other-os/menu" 2>/dev/null)" \
+                = "on" ]; then
+        _oo_otheros="$("$_VOS_OTHEROS_MENU" probe 2>/dev/null \
+            | "$_VOS_OTHEROS_MENU" emit)" || _oo_otheros=""
+    fi
+
     # Debug builds ship vos-sshdebug.service; only then offer the Debug entry.
     _debug_menuentry=""
     if [ -f "$_troot/etc/systemd/system/vos-sshdebug.service" ]; then
         _debug_menuentry="menuentry 'Stateless V\OS (unofficial) - SSH Debug' {
+    search --no-floppy --fs-uuid --set=root $_su
     linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel vitruvian.sshdebug $_resume_cmdline
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }"
@@ -998,16 +1048,19 @@ insmod gfxterm
 search --no-floppy --fs-uuid --set=root $_su
 set timeout=3
 menuentry 'Stateless V\OS (unofficial)' {
+    search --no-floppy --fs-uuid --set=root $_su
     linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags quiet splash fsck.mode=auto fsck.repair=preen $_extra_cmdline $_resume_cmdline
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }
 menuentry 'Stateless V\OS (unofficial) - Safe Mode' {
+    search --no-floppy --fs-uuid --set=root $_su
     insmod all_video
     set gfxpayload=1024x768x32,1024x768,800x600,auto
     linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags nomodeset acpi=off noapic nosmp console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel systemd.show_status=true vitruvian.safemode vitruvian.disable_user_addons noresume
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }
 menuentry 'Stateless V\OS (unofficial) - Recovery' {
+    search --no-floppy --fs-uuid --set=root $_su
     linux (\$root)$_bootpfx/boot/vmlinuz-$_kv root=UUID=$_su rw $_rootflags console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 ignore_loglevel vitruvian.recovery systemd.unit=rescue.target noresume
     initrd (\$root)$_bootpfx/boot/initrd.img-$_kv
 }
@@ -1017,6 +1070,7 @@ if [ "\$grub_platform" = "efi" ]; then
         fwsetup
     }
 fi
+$_oo_otheros
 EOF
 }
 
@@ -1060,13 +1114,22 @@ _install_grub_efi() {
         *) log "unsupported arch for EFI GRUB: $(uname -m)"; return 1 ;;
     esac
 
+    # Ownership of the shared fallback path. The marker is written on
+    # every install, so it only counts when it records that this install
+    # actually took the fallback: one that left another OS's loader
+    # alone must never read as ours.
+    _efi_fb_ours=0
+    if grep -q '^fallback=1$' "$_esp/EFI/Vitruvian/installed-by-vos" \
+            2>/dev/null; then
+        _efi_fb_ours=1
+    fi
+
     if [ "$_efi_mode" = "removable" ]; then
         _efi_out="$_esp/EFI/BOOT/$_boot_efi"
         # The fallback path is shared: refuse to replace whatever is
         # already there unless the user said so explicitly.
-        # Ours if a previous install left its marker; replacing it is safe.
         if [ -f "$_efi_out" ] && [ "$_allow_clobber" -ne 1 ] \
-                && [ ! -f "$_esp/EFI/Vitruvian/installed-by-vos" ]; then
+                && [ "$_efi_fb_ours" -ne 1 ]; then
             log "refusing to replace existing $_efi_out (possibly another OS's fallback loader); pass --allow-clobber-efi to overwrite"
             return 1
         fi
@@ -1096,19 +1159,29 @@ _install_grub_efi() {
         log "grub-mkstandalone ($_efi_fmt) failed: $_mkout"; return 1
     fi
     rm -f "$_tmpcfg"
-    _efi_was_ours=0
-    [ -f "$_esp/EFI/Vitruvian/installed-by-vos" ] && _efi_was_ours=1
     mkdir -p "$_esp/EFI/Vitruvian"
-    : > "$_esp/EFI/Vitruvian/installed-by-vos"
+    _efi_took_fb=0
     if [ "$_efi_mode" = "vitruvian" ]; then
         # Without an NVRAM entry firmware only looks at the fallback path;
         # take it when free or ours, never over another OS's loader.
-        if [ ! -f "$_esp/EFI/BOOT/$_boot_efi" ] || [ "$_efi_was_ours" -eq 1 ]; then
+        if [ ! -f "$_esp/EFI/BOOT/$_boot_efi" ] || [ "$_efi_fb_ours" -eq 1 ]; then
             mkdir -p "$_esp/EFI/BOOT"
-            cp "$_efi_out" "$_esp/EFI/BOOT/$_boot_efi" \
-                && log "EFI fallback loader installed: $_esp/EFI/BOOT/$_boot_efi" \
-                || log "warn: could not install the EFI fallback loader"
+            if cp "$_efi_out" "$_esp/EFI/BOOT/$_boot_efi"; then
+                _efi_took_fb=1
+                log "EFI fallback loader installed: $_esp/EFI/BOOT/$_boot_efi"
+            else
+                log "warn: could not install the EFI fallback loader"
+            fi
         fi
+    else
+        # Removable mode writes the fallback path itself.
+        _efi_took_fb=1
+    fi
+    if [ "$_efi_took_fb" -eq 1 ]; then
+        printf 'installed-by-vos\nfallback=1\n' \
+            > "$_esp/EFI/Vitruvian/installed-by-vos"
+    else
+        printf 'installed-by-vos\n' > "$_esp/EFI/Vitruvian/installed-by-vos"
     fi
     log "EFI bootloader installed ($_efi_mode): $_efi_out"
     return 0
@@ -1618,6 +1691,18 @@ _validate_one_op() {
                 *) log "[$_id]: unsupported filesystem: $_fs"
                    _validate_rc=2; _PARTLIB_ABORT=1; return ;;
             esac
+            if [ "$_fs" = "btrfs" ]; then
+                case "$(_partlib_rec_get btrfs_compress)" in
+                    ''|zlib|lzo|zstd) ;;
+                    *) log "[$_id]: unsupported btrfs_compress"
+                       _validate_rc=2; _PARTLIB_ABORT=1; return ;;
+                esac
+                case "$(_partlib_rec_get btrfs_raid)" in
+                    ''|single|dup) ;;
+                    *) log "[$_id]: unsupported btrfs_raid"
+                       _validate_rc=2; _PARTLIB_ABORT=1; return ;;
+                esac
+            fi
             case "$_role" in
                 esp|boot|root|home|swap|none) ;;
                 *) log "[$_id]: invalid role: $_role"
@@ -1633,6 +1718,63 @@ _validate_one_op() {
                        log "[$_id]: target_ref resolves to neither a plan id nor a devnode: $_tref"
                        _validate_rc=2; _PARTLIB_ABORT=1; return ;} ;;
             esac
+            _logdev="$(_partlib_rec_get xfs_logdev)"
+            _logsize="$(_partlib_rec_get xfs_logsize)"
+            if [ -n "$_logdev" ] || [ -n "$_logsize" ]; then
+                if [ "$_fs" != "xfs" ]; then
+                    log "[$_id]: xfs_logdev/xfs_logsize only apply to xfs"
+                    _validate_rc=2; _PARTLIB_ABORT=1; return
+                fi
+                if [ -z "$_logdev" ]; then
+                    log "[$_id]: xfs_logsize given without xfs_logdev"
+                    _validate_rc=2; _PARTLIB_ABORT=1; return
+                fi
+                if ! _partition_check_devnode "$_logdev"; then
+                    log "[$_id]: xfs_logdev must be a /dev path: $_logdev"
+                    _validate_rc=2; _PARTLIB_ABORT=1; return
+                fi
+                case "$_logdev" in
+                    *,*)
+                        # -l takes one comma-separated option list; a comma
+                        # here would inject extra mkfs.xfs options.
+                        log "[$_id]: xfs_logdev must not contain a comma: $_logdev"
+                        _validate_rc=2; _PARTLIB_ABORT=1; return ;;
+                esac
+                # mkfs.xfs refuses a log under 64 MiB with only a usage text.
+                if [ -n "$_logsize" ]; then
+                    _ls_n="${_logsize%[kKmMgGtT]}"
+                    case "$_ls_n" in
+                        ''|*[!0-9]*) _ls_b="" ;;
+                        *) case "$_logsize" in
+                               *[kK]) _ls_b=$((_ls_n * 1024)) ;;
+                               *[mM]) _ls_b=$((_ls_n * 1048576)) ;;
+                               *[gG]) _ls_b=$((_ls_n * 1073741824)) ;;
+                               *[tT]) _ls_b=$((_ls_n * 1099511627776)) ;;
+                               *) _ls_b=$_ls_n ;;
+                           esac ;;
+                    esac
+                    if [ -z "$_ls_b" ] || [ "$_ls_b" -lt 67108864 ]; then
+                        log "[$_id]: xfs_logsize must be at least 64m: $_logsize"
+                        _validate_rc=2; _PARTLIB_ABORT=1; return
+                    fi
+                fi
+                if [ "$_logdev" = "$_tref" ]; then
+                    log "[$_id]: xfs_logdev must differ from the filesystem device"
+                    _validate_rc=2; _PARTLIB_ABORT=1; return
+                fi
+                if [ -n "$_logsize" ]; then
+                    _logsize_num="${_logsize%[bBsSkKmMgGtT]}"
+                    case "$_logsize_num" in
+                        ''|*[!0-9]*)
+                            log "[$_id]: xfs_logsize must look like 2g: $_logsize"
+                            _validate_rc=2; _PARTLIB_ABORT=1; return ;;
+                    esac
+                fi
+                if _pm_hit="$(_partition_first_mount "$_logdev")"; then
+                    log "[$_id]: xfs_logdev: $_pm_hit; unmount it first"
+                    _validate_rc=2; _PARTLIB_ABORT=1; return
+                fi
+            fi
             if [ "$_role" = "esp" ] && _partition_check_devnode "$_tref" \
                     && [ "$_validate_esp_warned" -eq 0 ]; then
                 log "  WARNING [$_id]: format targets an existing device with role=esp;"
@@ -2107,6 +2249,16 @@ _apply_one_op() {
             [ -n "$_role" ] || _role="none"
             _label="$(_partlib_rec_get label)"
             _ext4_extra="$(_partlib_rec_get_all ext4_feature_exclude)"
+            _btrfs_opts="$(_partlib_btrfs_opts)"
+            _logdev="$(_partlib_rec_get xfs_logdev)"
+            _logsize="$(_partlib_rec_get xfs_logsize)"
+            _xfs_log=""
+            if [ -n "$_logdev" ]; then
+                _xfs_log="logdev=$_logdev"
+                if [ -n "$_logsize" ]; then
+                    _xfs_log="$_xfs_log,size=$_logsize"
+                fi
+            fi
             _devnode="$(_partition_resolve_target "$_tref")"
 
             _is_preexisting=1
@@ -2116,7 +2268,7 @@ _apply_one_op() {
                     && [ "$_allow_esp" -eq 0 ]; then
                 _status="failed"
                 _detail="refused: reformatting an existing ESP requires --allow-reformat-esp"
-            elif _uuid="$(_partlib_format "$_devnode" "$_fs" "$_label" "$_ext4_extra")"; then
+            elif _uuid="$(_partlib_format "$_devnode" "$_fs" "$_label" "$_ext4_extra" "$_btrfs_opts" "$_xfs_log")"; then
                 _detail="$_devnode"
                 {
                     printf '[volume]\n'
@@ -2510,6 +2662,19 @@ if [ "${1:-}" = "probe-install" ]; then
     exit 0
 fi
 
+# otheros {probe|count|state <root>}: the read-only look for other
+# bootable systems the Installer's checkbox reports and honours.
+if [ "${1:-}" = "otheros" ]; then
+    shift
+    case "${1:-}" in
+        probe|count) exec "$_VOS_OTHEROS_MENU" "$1" ;;
+        state)       exec "$_VOS_OTHEROS_MENU" state "${2:-}" ;;
+        *)
+            printf 'usage: vos-install-helper otheros {probe|count|state <root>}\n' >&2
+            exit 1 ;;
+    esac
+fi
+
 # True only for a real writable disk root; overlay/squashfs/ro live media never qualify.
 _root_is_persistent_rw() {
     _rp_fs="$(findmnt -no FSTYPE / 2>/dev/null | head -n1)"
@@ -2529,6 +2694,8 @@ _purge_live_debris() {
         "$_pl_t/usr/share/polkit-1/rules.d/49-vitruvian-installer.rules" \
         "$_pl_t/etc/polkit-1/rules.d/49-vos-live.rules"
     rm -rf "$_pl_t/home/vos-live"
+    rm -f "$_pl_t/etc/ssh/sshd_config.d/debug.conf" \
+        "$_pl_t/usr/lib/systemd/system-sleep/vos-host-shared"
     if [ "$_pl_t" = "/" ]; then _pl_in=""; else _pl_in="chroot $_pl_t"; fi
     $_pl_in dpkg --purge vos-live-session >/dev/null 2>&1 || true
     $_pl_in groupdel vos-live 2>/dev/null || true
@@ -2616,6 +2783,13 @@ if [ "${1:-}" = "--full-install" ]; then
                 [ $# -ge 2 ] || { log "--home needs a value"; exit 2; }
                 FI_HOME="$2"; shift 2 ;;
             --allow-clobber-efi) FI_ALLOW_CLOBBER=1; shift ;;
+            --other-os)
+                [ $# -ge 2 ] || { log "--other-os needs a value"; exit 2; }
+                case "$2" in
+                    on|off) _VOS_CFG_OTHEROS="$2" ;;
+                    *) log "bad --other-os value: $2"; exit 2 ;;
+                esac
+                shift 2 ;;
             --upgrade) FI_UPGRADE=1; shift ;;
             --*) log "unknown --full-install option: $1"; exit 2 ;;
             *)
@@ -2653,6 +2827,7 @@ if [ "${1:-}" = "--full-install" ]; then
         echo "       [--upgrade] (existing root device, no plan, keeps /home and local /etc)" >&2
         echo "       [--esp <devnode>|none] [--bios disk|<devnode>|none] [--removable]" >&2
         echo "       [--nvram] [--allow-clobber-efi] [--allow-reformat-esp] [--keep-ssh]" >&2
+        echo "       [--other-os on|off] (record whether other systems join the boot menu)" >&2
         echo "       [--swap partition:<devnode>|partition:plan|file|none] [--swap-size <MiB>]" >&2
         echo "       [--home <devnode>]" >&2
         exit 1

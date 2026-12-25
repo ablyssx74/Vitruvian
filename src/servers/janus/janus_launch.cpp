@@ -47,9 +47,20 @@ main(int argc, char** argv)
 	BPrivate::KMessage request(BPrivate::B_LAUNCH_JOB);
 	request.AddString("name", name);
 
+	// B_BUSY means "no session yet" or "its display server is not up":
+	// the daemon has the job, it just cannot run it this instant.
 	BPrivate::KMessage reply;
-	status_t err = request.SendTo(launchPort, -1, &reply,
-		5000000LL, 15000000LL, getpid());
+	status_t err = B_OK;
+	for (int attempt = 0; attempt < 150; attempt++) {
+		reply.Unset();
+		err = request.SendTo(launchPort, -1, &reply,
+			5000000LL, 15000000LL, getpid());
+		if (err != B_OK)
+			break;
+		if ((int32)reply.What() != B_BUSY)
+			break;
+		snooze(200000);
+	}
 
 	if (err != B_OK) {
 		fprintf(stderr, "janus_launch: SendTo failed for %s: %s\n",
@@ -57,7 +68,12 @@ main(int argc, char** argv)
 		return 1;
 	}
 
-	if (reply.What() != B_OK) {
+	if ((int32)reply.What() == B_BUSY) {
+		fprintf(stderr, "janus_launch: no session ready for %s\n", name);
+		return 1;
+	}
+
+	if ((int32)reply.What() != B_OK) {
 		fprintf(stderr, "janus_launch: janus returned error for %s\n", name);
 		return 1;
 	}
@@ -81,6 +97,14 @@ main(int argc, char** argv)
 	fprintf(f, "%d\n", (int)pid);
 	fclose(f);
 
-	printf("janus_launch: %s started, pid=%d\n", name, (int)pid);
+	// The path the job took is part of the record: for a login server it
+	// is janus_session, and that is what the unit's journal shows.
+	const char* via = NULL;
+	reply.FindString("via", &via);
+	if (via != NULL && *via != '\0')
+		printf("janus_launch: %s started, pid=%d (via %s)\n", name,
+			(int)pid, via);
+	else
+		printf("janus_launch: %s started, pid=%d\n", name, (int)pid);
 	return 0;
 }

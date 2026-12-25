@@ -77,6 +77,7 @@
 
 #include <LaunchDaemonDefs.h>
 #include <kernel/util/KMessage.h>
+#include <NexusNamespace.h>
 #include <PanelOrientationTransform.h>
 
 #if TEST_MODE
@@ -529,16 +530,14 @@ Desktop::Desktop(uid_t userID, const char* targetScreen)
 	fMessagePort = create_port(DEFAULT_MONITOR_PORT_SIZE, name);
 	if (fMessagePort < B_OK)
 		return;
+	_kern_port_set_visible(fMessagePort, 1);
 
 	fLink.SetReceiverPort(fMessagePort);
 
 	// register listeners
 	RegisterListener(&fStackAndTile);
 
-	const DesktopListenerList& newListeners
-		= gDecorManager.GetDesktopListeners();
-	for (int i = 0; i < newListeners.CountItems(); i++)
- 		RegisterListener(newListeners.ItemAt(i));
+	_RegisterDecorListeners();
 }
 
 
@@ -560,6 +559,8 @@ Desktop::~Desktop()
 		delete_sem(fScreenChangeWakeup);
 	}
 
+	_UnregisterDecorListeners();
+
 	delete fPowerManager;
 	delete_area(fSharedReadOnlyArea);
 	delete_port(fMessagePort);
@@ -572,6 +573,24 @@ void
 Desktop::RegisterListener(DesktopListener* listener)
 {
 	DesktopObservable::RegisterListener(listener, this);
+}
+
+
+void
+Desktop::_RegisterDecorListeners()
+{
+	gDecorManager.AllocateDesktopListeners(this, fDecorListeners);
+	for (int i = 0; i < fDecorListeners.CountItems(); i++)
+		RegisterListener(fDecorListeners.ItemAt(i));
+}
+
+
+void
+Desktop::_UnregisterDecorListeners()
+{
+	for (int i = 0; i < fDecorListeners.CountItems(); i++)
+		UnregisterListener(fDecorListeners.ItemAt(i));
+	fDecorListeners.MakeEmpty();
 }
 
 
@@ -755,6 +774,7 @@ Desktop::Init()
 		syslog(LOG_WARNING, "app_server: no event stream yet, waiting for "
 			"input_server\n");
 		_LaunchInputServer();
+		_ScheduleInputServerRetry();
 	}
 
 	fEventDispatcher.SetHWInterface(fVirtualScreen.HWInterface());
@@ -815,34 +835,6 @@ Desktop::BroadcastToAllWindows(int32 code)
 			window = window->NextWindow(kAllWindowList)) {
 		window->ServerWindow()->PostMessage(code);
 	}
-}
-
-
-int32
-Desktop::GetAllWindowTargets(DelayedMessage& message)
-{
-	AutoReadLocker _(fWindowLock);
-	int32 count = 0;
-
-	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
-			window = window->NextWindow(kAllWindowList)) {
-		message.AddTarget(window->ServerWindow()->MessagePort());
-		++count;
-	}
-
-	return count;
-}
-
-
-int32
-Desktop::GetAllAppTargets(DelayedMessage& message)
-{
-	BAutolock _(fApplicationsLock);
-
-	for (int32 index = 0; index < fApplications.CountItems(); ++index)
-		message.AddTarget(fApplications.ItemAt(index)->MessagePort());
-
-	return fApplications.CountItems();
 }
 
 
@@ -3270,14 +3262,6 @@ Desktop::KeyboardGrabTarget()
 
 
 void
-Desktop::SetSecureAttentionTeam(team_id team)
-{
-	BAutolock _(fGrabLock);
-	input_grab_set_secure_attention_team(&fInputGrabs, team);
-}
-
-
-void
 Desktop::_ReleaseGrabsForTarget(EventTarget* target)
 {
 	team_id pointerTeam = -1;
@@ -3451,7 +3435,7 @@ Desktop::FindWindowByClientToken(int32 token, team_id teamID)
 
 
 ::EventTarget*
-Desktop::FindTarget(BMessenger& messenger)
+Desktop::FindTarget(BMessenger& messenger) const
 {
 	for (Window *window = fAllWindows.FirstWindow(); window != NULL;
 			window = window->NextWindow(kAllWindowList)) {
@@ -3534,12 +3518,7 @@ Desktop::ReloadDecor(DecorAddOn* oldDecor)
 
 	bool returnValue = true;
 
-	if (oldDecor != NULL) {
-		const DesktopListenerList* oldListeners
-			= &oldDecor->GetDesktopListeners();
-		for (int i = 0; i < oldListeners->CountItems(); i++)
-			UnregisterListener(oldListeners->ItemAt(i));
-	}
+	_UnregisterDecorListeners();
 
 	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
 			window = window->NextWindow(kAllWindowList)) {
@@ -3558,11 +3537,7 @@ Desktop::ReloadDecor(DecorAddOn* oldDecor)
 		RebuildAndRedrawAfterWindowChange(window, border);
 	}
 
-	// register new listeners
-	const DesktopListenerList& newListeners
-		= gDecorManager.GetDesktopListeners();
-	for (int i = 0; i < newListeners.CountItems(); i++)
- 		RegisterListener(newListeners.ItemAt(i));
+	_RegisterDecorListeners();
 
  	return returnValue;
 }
@@ -3822,6 +3797,20 @@ Desktop::WriteApplicationOrder(int32 workspace, BPrivate::LinkSender& sender)
 }
 
 
+//!	Relaunches input_server every 2 s until a stream is registered.
+void
+Desktop::_ScheduleInputServerRetry()
+{
+	if (fEventDispatcher.InitCheck() == B_OK)
+		return;
+
+	DelayedMessage delayed(AS_EVENT_STREAM_CLOSED, 2 * DM_ONE_SECOND_DELAY);
+	delayed.AddTarget(MessagePort());
+	delayed.SetMerge(DM_MERGE_CANCEL);
+	delayed.Flush();
+}
+
+
 void
 Desktop::_LaunchInputServer()
 {
@@ -3895,6 +3884,15 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		case kMsgLockScreen:
 		case kMsgUnlockScreen:
 		{
+			// Only root, the desktop user or app_server itself may lock.
+			uid_t sender = link.SenderUid();
+			if (sender != 0 && sender != (uid_t)fUserID
+				&& sender != getuid()) {
+				syslog(LOG_WARNING, "app_server: screen lock request from "
+					"uid %d rejected\n", (int)sender);
+				break;
+			}
+
 			// Apply on the Desktop thread and report to the completion target.
 			team_id unlockTeam = -1;
 			team_id completionTeam = -1;
@@ -3948,6 +3946,14 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<int32>(&htoken);
 			if (link.ReadString(&appSignature) != B_OK)
 				break;
+
+			if (link.SenderTeam() != clientTeamID) {
+				syslog(LOG_WARNING, "app_server: AS_CREATE_APP claiming "
+					"team %d from team %d rejected\n", (int)clientTeamID,
+					(int)link.SenderTeam());
+				free(appSignature);
+				break;
+			}
 
 			ObjectDeleter<ServerApp> app(new (std::nothrow) ServerApp(this, clientReplyPort,
 				clientLooperPort, clientTeamID, htoken, appSignature));
@@ -4066,6 +4072,7 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 		case AS_EVENT_STREAM_CLOSED:
 			_LaunchInputServer();
+			_ScheduleInputServerRetry();
 			break;
 
 		case B_QUIT_REQUESTED:
