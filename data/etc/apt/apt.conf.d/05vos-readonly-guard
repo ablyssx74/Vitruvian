@@ -1,0 +1,2 @@
+// V\OS Stateless: say why before apt changes anything (see /usr/libexec/vos-readonly-guard)
+DPkg::Pre-Invoke { "if [ -x /usr/libexec/vos-readonly-guard ]; then /usr/libexec/vos-readonly-guard; fi"; };

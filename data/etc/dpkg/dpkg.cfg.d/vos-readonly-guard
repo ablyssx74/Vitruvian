@@ -1,0 +1,2 @@
+# V\OS Stateless: the same for dpkg used directly (see /usr/libexec/vos-readonly-guard)
+pre-invoke=if [ -x /usr/libexec/vos-readonly-guard ]; then /usr/libexec/vos-readonly-guard; fi

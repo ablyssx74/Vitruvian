@@ -90,7 +90,13 @@ install(PROGRAMS data/bin/system-help
 install(PROGRAMS data/libexec/vos-slot-lib.sh data/libexec/vos-boot-good data/libexec/vos-firstboot-apps
   data/libexec/vos-nvidia-firstboot data/libexec/vos-restart-notice data/libexec/vos-setup-progress
   data/libexec/vos-overlay-sweep data/libexec/vos-dpkg-status-sync data/libexec/vos-upgrade-notice
+  data/libexec/vos-readonly-guard
   DESTINATION /usr/libexec/)
+# apt and dpkg call the guard before they change anything
+install(FILES data/etc/apt/apt.conf.d/05vos-readonly-guard
+  DESTINATION /etc/apt/apt.conf.d/ COMPONENT data)
+install(FILES data/etc/dpkg/dpkg.cfg.d/vos-readonly-guard
+  DESTINATION /etc/dpkg/dpkg.cfg.d/ COMPONENT data)
 # builds the NVIDIA driver as a bundle for the running kernel (vos-nvidia-firstboot)
 install(PROGRAMS build/scripts/vos-make-nvidia-bundle.sh
   DESTINATION /usr/libexec/ RENAME vos-make-nvidia-bundle)

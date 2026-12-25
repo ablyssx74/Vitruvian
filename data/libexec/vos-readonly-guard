@@ -1,0 +1,21 @@
+#!/bin/sh
+# vos-readonly-guard: stop apt and dpkg before they change anything on the stateless system.
+#
+# /usr and /system are read-only there, but /etc and the package list are not: an "apt upgrade" would fail
+# half way and leave packages marked as half installed. apt (DPkg::Pre-Invoke) and dpkg (pre-invoke) call
+# this before they install, upgrade or remove. "apt update", downloads and vos-bundle do not come here.
+# It allows everything where /usr is writable: the regular V\OS, the live system, an image being built.
+[ -n "${DPKG_ROOT:-}" ] && exit 0
+[ -w /usr ] && exit 0
+
+cat >&2 <<'MSG'
+
+This is V\OS Stateless: the system is read-only, so apt and dpkg cannot
+install, upgrade or remove anything here. Nothing was changed.
+
+  To update the system:  sudo upgrade-system
+  To add a program:      sudo vos-bundle install NAME    (or Ablyss Package Manager)
+  To remove one:         sudo vos-bundle remove NAME
+
+MSG
+exit 1
