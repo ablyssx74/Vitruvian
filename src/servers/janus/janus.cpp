@@ -1244,8 +1244,10 @@ terminate_and_wait_session(pid_t pid)
 	if (pid <= 0)
 		return;
 
+	// Its teardown can take 5 s (3 s for a slow app_server, then 2 s before it
+	// SIGKILLs strays): cut short, programs that ignore SIGTERM outlive the login.
 	kill(pid, SIGTERM);
-	for (int wait_ms = 0; wait_ms < 5000; wait_ms += 20) {
+	for (int wait_ms = 0; wait_ms < 10000; wait_ms += 20) {
 		int status = 0;
 		pid_t r = waitpid(pid, &status, WNOHANG);
 		if (r == pid || (r < 0 && errno == ECHILD))
