@@ -7,9 +7,14 @@
 # not have that file any more, the entry is orphaned: the file reads as an I/O error and is hidden
 # (kernel log: "metacopy with no lower data found"). This removes such entries, once per image version.
 #
+# It also removes stale copies of image files from the /usr and /system layers: a file that is still the previous
+# image's (the other slot) while the running image has a different one. Such a copy (left by installing a package, or by
+# writing attributes on an image file) would hide the newer file. Bundles' files are left to vos-bundle. Copies equal
+# to the running image's file stay: they hide nothing yet, and go when a later image changes the file.
+#
 #   vos-overlay-sweep            sweep if the image version changed since the last sweep
 #   vos-overlay-sweep --force    sweep now
-#   vos-overlay-sweep --check    only list the orphaned entries; change nothing (implies --force)
+#   vos-overlay-sweep --check    only list what would be removed; change nothing (implies --force)
 set -u
 
 MODE=auto
@@ -28,7 +33,11 @@ if [ "$MODE" = auto ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$CUR" ]; then
 	exit 0
 fi
 command -v getfattr >/dev/null 2>&1 || { say "getfattr is not installed, nothing done"; exit 0; }
-[ "$(id -u)" = 0 ] || { echo "vos-overlay-sweep: needs root" >&2; exit 1; }
+if [ -z "${VOS_SWEEP_NEW:-}" ]; then      # (with VOS_SWEEP_NEW set: a trial on stand-in folders)
+	[ "$(id -u)" = 0 ] || { echo "vos-overlay-sweep: needs root" >&2; exit 1; }
+	# its own mount namespace: the image views below are seen by nothing else
+	[ -n "${VOS_PRIVATE_NS:-}" ] || VOS_PRIVATE_NS=1 exec unshare -m --propagation private "$0" "$@"
+fi
 
 found=0; removed=0
 for layer in etc usr system; do
@@ -63,10 +72,66 @@ while IFS=' ' read -r layer rel; do
 done < /run/vos-overlay-sweep.list
 rm -f /run/vos-overlay-sweep.list
 
+# --- stale copies of image files ----------------------------------------------------------------------------------------
+DATA=${VOS_SWEEP_DATA:-/data}
+NEW=${VOS_SWEEP_NEW:-}     # the running image without the layers over it
+OLD=${VOS_SWEEP_OLD:-}     # the previous image (the other slot)
+
+same() { # same FILE IMAGEFILE: the same content, permissions and owner
+	[ -f "$2" ] && [ ! -L "$2" ] && [ "$(stat -c %a:%u:%g "$1")" = "$(stat -c %a:%u:%g "$2")" ] && cmp -s "$1" "$2"
+}
+
+sweep_copies() {
+	owned=$(mktemp) || return 0
+	cat "$DATA"/bundles/*/files > "$owned" 2>/dev/null || true
+	for layer in usr system; do
+		U=$DATA/$layer-layer/upper
+		[ -d "$U" ] || continue
+		find "$U" -type f > "$owned.list" 2>/dev/null
+		while IFS= read -r f; do
+			p=/$layer/${f#"$U"/}
+			grep -qxF -- "$p" "$owned" && continue
+			# (an entry that only holds metadata has no content to compare)
+			getfattr -h -n trusted.overlay.metacopy "$f" >/dev/null 2>&1 && continue
+			[ -f "$NEW$p" ] || continue          # not in this image: it is the only copy that works
+			cmp -s "$f" "$NEW$p" && continue      # the running image's own content: hides nothing
+			same "$f" "$OLD$p" || continue        # not the previous image's file: the user's own, leave it
+			if [ "$MODE" = check ]; then say "stale copy: $p"
+			elif rm -f -- "$f"; then copies=$((copies + 1)); say "removed the stale copy of $p (the previous image's file)"
+			fi
+		done < "$owned.list"
+	done
+	rm -f "$owned" "$owned.list"
+}
+
+copies=0
+if [ -n "$NEW" ]; then
+	[ -n "$OLD" ] && sweep_copies
+else
+	view=$(mktemp -d) && mkdir "$view/new" "$view/old" && mount --bind / "$view/new" && {
+		NEW=$view/new
+		lib=/usr/libexec/vos-slot-lib.sh
+		if [ -f "$lib" ]; then
+			. "$lib"
+			case "$(vos_cur_slot)" in a) other=b ;; b) other=a ;; *) other= ;; esac
+			dev=; [ -n "$other" ] && dev=$(vos_dev_by_label "vos-$other")
+			if [ -b "$dev" ]; then
+				{ mount -o ro "$dev" "$view/old" || mount -o ro,norecovery,nouuid "$dev" "$view/old"; } 2>/dev/null \
+					&& OLD=$view/old
+			fi
+		fi
+		if [ -n "$OLD" ]; then sweep_copies; umount "$view/old"; fi
+		umount "$view/new"
+	}
+	[ -n "${view:-}" ] && rmdir "$view/new" "$view/old" "$view" 2>/dev/null
+	# the layers are mounted: make overlayfs look the removed names up again
+	[ "$copies" -gt 0 ] && echo 2 > /proc/sys/vm/drop_caches
+fi
+
 if [ "$MODE" = check ]; then
 	say "$found orphaned entries (nothing changed)"
 else
 	mkdir -p "$(dirname "$STAMP")" && echo "$CUR" > "$STAMP"
-	say "done for $CUR: $removed removed"
+	say "done for $CUR: $removed orphaned entries and $copies stale copies removed"
 fi
 exit 0
