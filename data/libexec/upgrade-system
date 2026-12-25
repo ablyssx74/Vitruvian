@@ -160,6 +160,7 @@ case "$cur" in a) _ida=$CURDEV; _idb=$OTHERDEV ;; *) _ida=$OTHERDEV; _idb=$CURDE
 vos_write_ids "$W/esp/boot/grub/vos-ids.cfg" "$ESPDEV" "$_ida" "$_idb" "$DATADEV" || log "warning: could not write vos-ids.cfg"
 rm -f "$WORK/grub.cfg.new"
 grub-editenv "$ENV" set vos_next="$other"
+echo "$new_version" > "$W/pending" 2>/dev/null || true   # (vos-upgrade-notice: installed, not restarted yet)
 sync
 log "Done. Reboot to start version $new_version. If it does not come up, the next boot returns to"
 log "the version you run now."

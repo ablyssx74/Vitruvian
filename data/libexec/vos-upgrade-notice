@@ -1,0 +1,36 @@
+#!/bin/sh
+# V\OS: say on the desktop that a newer release is out (run by the user timer vos-upgrade-notice.timer). It only tells:
+# nothing is downloaded but the signed manifest, and upgrading stays "sudo upgrade-system".
+# Off for everybody: NOTICE=no in /etc/vos/upgrade.conf. Off for one user: systemctl --user mask vos-upgrade-notice.timer
+PATH="/usr/sbin:/sbin:/usr/bin:/bin:/system/bin:$PATH"; export PATH
+MANIFEST_URL=""
+PUBKEY=/usr/share/vos/upgrade/release.pub
+NOTICE=yes
+CONF=${VOS_UPGRADE_CONF:-/etc/vos/upgrade.conf}
+[ -f "$CONF" ] && . "$CONF"
+[ "$NOTICE" != no ] && [ -n "$MANIFEST_URL" ] && [ -f "$PUBKEY" ] || exit 0
+
+cur=$(cat "${VOS_IMAGE_VERSION_FILE:-/usr/lib/vos/image-version}" 2>/dev/null)
+[ -n "$cur" ] || exit 0
+
+stamp=${VOS_NOTICE_STAMP:-$HOME/config/cache/vos-upgrade-notice}
+today=$(date +%Y-%m-%d)
+
+work=$(mktemp -d) || exit 0
+trap 'rm -rf "$work"' EXIT
+curl -fsSL --max-time 60 -o "$work/manifest" "$MANIFEST_URL" 2>/dev/null || exit 0     # (offline: try again later)
+curl -fsSL --max-time 60 -o "$work/manifest.sig" "$MANIFEST_URL.sig" 2>/dev/null || exit 0
+openssl pkeyutl -verify -pubin -inkey "$PUBKEY" -rawin -in "$work/manifest" -sigfile "$work/manifest.sig" \
+	>/dev/null 2>&1 || exit 0
+
+new=$(sed -n 's/^version=//p' "$work/manifest" | head -1)
+[ -n "$new" ] && dpkg --compare-versions "$new" gt "$cur" || exit 0
+# installed already and waiting for the restart (upgrade-system leaves this note until then)
+[ "$(cat "${VOS_PENDING_FILE:-/run/vos-upgrade/pending}" 2>/dev/null)" = "$new" ] && exit 0
+# once a day for one version
+[ "$(cat "$stamp" 2>/dev/null)" = "$today $new" ] && exit 0
+
+notify --title "V\\OS Unofficial: update available" \
+	"A newer version of the system is out. To upgrade, open a Terminal and run:  sudo upgrade-system" || exit 0
+mkdir -p "${stamp%/*}" && echo "$today $new" > "$stamp"
+exit 0

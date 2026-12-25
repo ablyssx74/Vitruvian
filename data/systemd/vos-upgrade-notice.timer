@@ -1,0 +1,10 @@
+[Unit]
+Description=V\OS: look for a newer release after logging in, then every few hours
+ConditionUser=!@system
+
+[Timer]
+OnStartupSec=3min
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target

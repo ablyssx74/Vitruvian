@@ -1,0 +1,9 @@
+[Unit]
+Description=V\OS: say when a newer release is out
+# (not for the live session and the login screen, which run as system users)
+ConditionUser=!@system
+ConditionPathExists=/usr/libexec/vos-upgrade-notice
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vos-upgrade-notice

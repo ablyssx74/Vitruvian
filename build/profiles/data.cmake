@@ -89,7 +89,7 @@ install(PROGRAMS data/bin/system-help
   DESTINATION /usr/bin/)
 install(PROGRAMS data/libexec/vos-slot-lib.sh data/libexec/vos-boot-good data/libexec/vos-firstboot-apps
   data/libexec/vos-nvidia-firstboot data/libexec/vos-restart-notice data/libexec/vos-setup-progress
-  data/libexec/vos-overlay-sweep data/libexec/vos-dpkg-status-sync
+  data/libexec/vos-overlay-sweep data/libexec/vos-dpkg-status-sync data/libexec/vos-upgrade-notice
   DESTINATION /usr/libexec/)
 # builds the NVIDIA driver as a bundle for the running kernel (vos-nvidia-firstboot)
 install(PROGRAMS build/scripts/vos-make-nvidia-bundle.sh
@@ -250,6 +250,9 @@ ImageIncludeFile("data/pam.d/vitruvian-greeter" "/etc/pam.d")
 install(FILES data/pam.d/vitruvian-auth DESTINATION /usr/share/vos/pam.d/ COMPONENT data)
 
 install(FILES ${SYSTEMD_SERVICES} DESTINATION /etc/systemd/system/ COMPONENT data)
+# user units (enabled for every user by the postinst)
+install(FILES data/systemd/vos-upgrade-notice.service data/systemd/vos-upgrade-notice.timer
+  DESTINATION /usr/lib/systemd/user/ COMPONENT data)
 
 # Inert unless vitruvian.safemode is on the kernel cmdline.
 install(FILES data/systemd/vos-safemode-logging.service DESTINATION /etc/systemd/system/ COMPONENT data)

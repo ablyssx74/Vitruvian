@@ -184,6 +184,8 @@ systemctl disable vos-freeze-watch.service 2>/dev/null || true
 systemctl enable vos-overlay-sweep.service 2>/dev/null || true
 # After a new image, rebuild /var/lib/dpkg/status (it lives on the data partition and would list the old image's packages).
 systemctl enable vos-dpkg-status-sync.service 2>/dev/null || true
+# for every user: says on the desktop when a newer release is out
+systemctl --global enable vos-upgrade-notice.timer 2>/dev/null || true
 # Menu entries for everything already installed.
 /usr/libexec/vos-desktop-sync || true
 
