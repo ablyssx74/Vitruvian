@@ -1735,8 +1735,20 @@ BWindow::Zoom()
 	float tabHeight;
 	_GetDecoratorSize(&borderWidth, &tabHeight);
 
+	// Some decorators' tabs stick out further left than the border. Where another screen is to the left, leave room
+	// for that too, or the end of the tab shows up there.
+	float leftWidth = borderWidth;
+	BMessage decoratorSettings;
+	BRect tabFrame;
+	if (screenFrame.left > 0 && fLook != kLeftTitledWindowLook
+		&& GetDecoratorSettings(&decoratorSettings) == B_OK
+		&& decoratorSettings.FindRect("tab frame", &tabFrame) == B_OK
+		&& tabFrame.IsValid()) {
+		leftWidth = std::max(borderWidth, fFrame.left - tabFrame.left);
+	}
+
 	// remove the area taken up by the tab and border
-	zoomArea.left += borderWidth;
+	zoomArea.left += leftWidth;
 	zoomArea.top += borderWidth + tabHeight;
 	zoomArea.right -= borderWidth;
 	zoomArea.bottom -= borderWidth;
@@ -1750,7 +1762,7 @@ BWindow::Zoom()
 		|| zoomArea.bottom < deskbarFrame.top) {
 		// there is room above or below Deskbar, start from screen width
 		// minus borders instead of desktop width minus borders
-		zoomArea.left = screenFrame.left + borderWidth;
+		zoomArea.left = screenFrame.left + leftWidth;
 		zoomArea.right = screenFrame.right - borderWidth;
 	}
 

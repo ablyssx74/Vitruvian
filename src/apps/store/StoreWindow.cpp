@@ -898,8 +898,17 @@ StoreWindow::_StartTransaction(bool install, StoreEntry* entry)
 
 	BMessage simulate(kMsgSimulate);
 	const char* field = install ? "install" : "remove";
-	for (int32 i = 0; i < packages.CountItems(); i++)
+	for (int32 i = 0; i < packages.CountItems(); i++) {
+		// Do not name what is installed already: apt takes that as a request
+		// to upgrade it. A component of the system image cannot be upgraded
+		// here, and its newer build in the repository may need a newer vos,
+		// which made apt refuse the whole install.
+		if (install
+			&& fInstalled.count(packages.ItemAt(i)->String()) != 0) {
+			continue;
+		}
 		simulate.AddString(field, packages.ItemAt(i)->String());
+	}
 
 	fBusyEntryId = entry->fId;
 	fBusyInstall = install;

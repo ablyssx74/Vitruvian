@@ -78,23 +78,45 @@ else
 	volatile=1
 fi
 
-# bundles the new image ships itself: remove their files from the layers while nothing is mounted
+# A bundle may replace programs of the image (the compositor's app_server, a newer hDesktop or SnakeTracker). One built
+# for an older V\OS would cover the new image's program and does not work with its libraries (no desktop, or crashes):
+# set it aside, so the image's own is used.
+abi=$(grep -o 'vos-abi-[0-9]*' "${rootmnt}/usr/share/vos/image-dpkg-status" 2>/dev/null | head -n1)
+if [ -n "$abi" ]; then
+	for b in "$mnt"/bundles/*/; do
+		[ -f "${b}replaced" ] && [ -f "${b}control" ] || continue
+		grep '^Depends:' "${b}control" | grep -qw "$abi" && continue
+		# (only what this image ships too; data files do not matter)
+		old=0
+		while IFS= read -r f; do
+			case $f in
+			/system/data/*) ;;
+			/system/*) [ -f "${rootmnt}$f" ] && { old=1; break; } ;;
+			esac
+		done < "${b}replaced"
+		[ $old = 1 ] || continue
+		mkdir -p "$mnt/bundles/.pending-drop" && mv "${b%/}" "$mnt/bundles/.pending-drop/" || continue
+		say "bundle $(basename "$b") was built for an older V\\OS and replaces programs of this one: removing it"
+	done
+fi
+
+# bundles the new image ships itself (and the one set aside above): remove their files while nothing is mounted
 if [ -d "$mnt/bundles/.pending-drop" ]; then
 	for pd in "$mnt"/bundles/.pending-drop/*/; do
 		[ -f "${pd}files" ] || continue
 		while IFS= read -r f; do
 			case $f in
-			/system/*) rm -f "$mnt/system-layer/upper$f" ;;
-			/usr/*)    rm -f "$mnt/usr-layer/upper$f" ;;
+			/system/*) rm -f "$mnt/system-layer/upper${f#/system}" ;;
+			/usr/*)    rm -f "$mnt/usr-layer/upper${f#/usr}" ;;
 			esac
 		done < "${pd}files"
 		[ -f "${pd}dirs" ] && sort -r "${pd}dirs" | while IFS= read -r x; do
 			case $x in
-			/system/*) rmdir "$mnt/system-layer/upper$x" 2>/dev/null ;;
-			/usr/*)    rmdir "$mnt/usr-layer/upper$x" 2>/dev/null ;;
+			/system/*) rmdir "$mnt/system-layer/upper${x#/system}" 2>/dev/null ;;
+			/usr/*)    rmdir "$mnt/usr-layer/upper${x#/usr}" 2>/dev/null ;;
 			esac
 		done
-		say "bundle $(basename "$pd") is part of the new image, dropped"
+		say "removed the files of bundle $(basename "$pd")"
 	done
 	rm -rf "$mnt/bundles/.pending-drop"
 fi
