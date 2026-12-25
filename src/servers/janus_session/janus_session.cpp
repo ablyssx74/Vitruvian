@@ -2578,6 +2578,15 @@ schedule_restart(const char* name)
 		if (!kFanOutServers[i].essential)
 			return;
 
+		// Running programs cannot reconnect to a new app_server: restarting
+		// it under a logged in desktop leaves a blank screen. End the session
+		// instead, so that janus shows the login screen.
+		if (!sGreeterMode && strcmp(name, "app_server") == 0) {
+			fprintf(stderr, "janus_session: app_server died; "
+				"ending the session\n");
+			teardown_and_exit();
+		}
+
 		bigtime_t now = system_time();
 		if (sRestartWindow[i] == 0
 				|| now - sRestartWindow[i] > kRestartWindowUsec) {

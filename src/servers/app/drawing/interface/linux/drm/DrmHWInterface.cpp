@@ -313,16 +313,34 @@ dpms_set_crtc_active(int fd, uint32_t crtc, uint32_t activeProp, bool active,
 }
 
 
-// nvidia-drm stops flipping once an overlay plane is used, and the machine hangs
 static bool
-overlay_planes_usable(int fd)
+is_nvidia_drm(int fd)
 {
 	drmVersionPtr version = drmGetVersion(fd);
 	const bool nvidia = version != NULL && version->name != NULL
 		&& strcmp(version->name, "nvidia-drm") == 0;
 	if (version != NULL)
 		drmFreeVersion(version);
-	return !nvidia;
+	return nvidia;
+}
+
+
+// nvidia-drm stops flipping once an overlay plane is used, and the machine hangs
+static bool
+overlay_planes_usable(int fd)
+{
+	return !is_nvidia_drm(fd);
+}
+
+
+// nvidia-drm can spend a long time inside one ioctl, notably just after a
+// wake from suspend. A real time thread that does that exceeds RLIMIT_RTTIME
+// and the kernel kills the whole app_server, so it is not made one there.
+static int32
+event_thread_priority(int fd)
+{
+	return is_nvidia_drm(fd)
+		? B_URGENT_DISPLAY_PRIORITY : B_REAL_TIME_DISPLAY_PRIORITY;
 }
 
 
@@ -540,7 +558,7 @@ DrmHWInterface::DrmHWInterface()
 		B_NORMAL_PRIORITY, this);
 	if (fEventThread >= 0) {
 		// Realtime when allowed, urgent display otherwise.
-		if (set_thread_priority(fEventThread, B_REAL_TIME_DISPLAY_PRIORITY)
+		if (set_thread_priority(fEventThread, event_thread_priority(fFd))
 				< 0) {
 			set_thread_priority(fEventThread, B_URGENT_DISPLAY_PRIORITY);
 		}
@@ -5044,7 +5062,7 @@ DrmHWInterface::SetDPMSMode(uint32 state)
 	// not fully on.
 	if (fEventThread >= 0) {
 		if (set_thread_priority(fEventThread, state == B_DPMS_ON
-				? B_REAL_TIME_DISPLAY_PRIORITY : B_URGENT_DISPLAY_PRIORITY) < 0
+				? event_thread_priority(fFd) : B_URGENT_DISPLAY_PRIORITY) < 0
 			&& state == B_DPMS_ON) {
 			set_thread_priority(fEventThread, B_URGENT_DISPLAY_PRIORITY);
 		}
