@@ -495,13 +495,14 @@ fs_fopen_attr(int fd, const char *attribute, uint32 type, int openMode)
 	strcpy(entry.name, attribute);
 	entry.type = type;
 	entry.writable = writable;
+	int resultFd = entry.fd;
 	pthread_mutex_unlock(&sOpenAttributeLock);
 
 	if (!exists || truncate) {
 		fs_write_attr(fd, attribute, type, 0, "", 0);
 	}
 
-	return entry.fd;
+	return resultFd;
 }
 
 
