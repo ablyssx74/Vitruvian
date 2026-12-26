@@ -34,11 +34,6 @@ OverlayView::OverlayView(BRect frame)
 	fBitmap = NULL;
 	fReplicated = false;
 
-	frame.left = frame.right - kDraggerSize;
-	frame.top = frame.bottom - kDraggerSize;
-	BDragger* dragger = new BDragger(frame, this, B_FOLLOW_RIGHT | B_FOLLOW_BOTTOM);
-	AddChild(dragger);
-
 	SetViewColor(B_TRANSPARENT_COLOR);
 
 	fText = new BTextView(Bounds(), "bgView", Bounds(), B_FOLLOW_ALL, B_WILL_DRAW);
@@ -56,6 +51,13 @@ OverlayView::OverlayView(BRect frame)
 	fText->MakeEditable(false);
 	fText->MakeSelectable(false);
 	fText->MoveBy(0, (Bounds().bottom - fText->TextRect().bottom) / 2);
+
+	// Added last so the text view does not paint over the handle.
+	frame.left = frame.right - kDraggerSize;
+	frame.top = frame.bottom - kDraggerSize;
+	BDragger* dragger = new BDragger(frame, this,
+		B_FOLLOW_RIGHT | B_FOLLOW_BOTTOM);
+	AddChild(dragger);
 }
 
 
