@@ -327,7 +327,8 @@ RepositoriesView::RepositoriesView()
 	fListView->SetSelectionMode(B_SINGLE_SELECTION_LIST);
 	fListView->SetSortingEnabled(false);
 	fListView->SetSelectionMessage(new BMessage(kMsgSourceSelectionChanged));
-	fListView->SetExplicitMinSize(BSize(400, 160));
+	fListView->SetExplicitMinSize(BSize(be_plain_font->StringWidth("M") * 40,
+		be_plain_font->Size() * 14));
 	_AddColumns();
 
 	fAddButton = new BButton("add", B_TRANSLATE("Add..."),

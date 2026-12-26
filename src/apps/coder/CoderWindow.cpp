@@ -97,9 +97,9 @@ CoderWindow::_BuildInterface()
 	// toolbar row
 	BView* toolbar = new BView("toolbar", B_WILL_DRAW);
 	toolbar->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	BGroupLayout* toolbarLayout = new BGroupLayout(B_HORIZONTAL, 8);
+	BGroupLayout* toolbarLayout = new BGroupLayout(B_HORIZONTAL, B_USE_HALF_ITEM_SPACING);
 	toolbar->SetLayout(toolbarLayout);
-	toolbarLayout->SetInsets(8, 6, 8, 6);
+	toolbarLayout->SetInsets(B_USE_HALF_ITEM_INSETS);
 
 	fFolderLabel = new BStringView("folder",
 		B_TRANSLATE("No folder selected"));
@@ -124,9 +124,9 @@ CoderWindow::_BuildInterface()
 	// prompt row
 	BView* promptBar = new BView("promptbar", B_WILL_DRAW);
 	promptBar->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	BGroupLayout* promptLayout = new BGroupLayout(B_HORIZONTAL, 8);
+	BGroupLayout* promptLayout = new BGroupLayout(B_HORIZONTAL, B_USE_HALF_ITEM_SPACING);
 	promptBar->SetLayout(promptLayout);
-	promptLayout->SetInsets(8, 6, 8, 6);
+	promptLayout->SetInsets(B_USE_HALF_ITEM_INSETS);
 
 	fPromptControl = new BTextControl("prompt", B_TRANSLATE("Prompt"), "",
 		new BMessage(M_SEND_PROMPT));
@@ -147,7 +147,8 @@ CoderWindow::_BuildInterface()
 	statusRow->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	BGroupLayout* statusLayout = new BGroupLayout(B_HORIZONTAL, 0);
 	statusRow->SetLayout(statusLayout);
-	statusLayout->SetInsets(8, 0, 8, 4);
+	statusLayout->SetInsets(B_USE_HALF_ITEM_INSETS, 0, B_USE_HALF_ITEM_INSETS,
+		B_USE_HALF_ITEM_INSETS);
 	fStatusLabel = new BStringView("status",
 		B_TRANSLATE("Choose a folder to begin."));
 	statusLayout->AddView(fStatusLabel, 1.0f);

@@ -68,15 +68,15 @@ ReceivePromptWindow::ReceivePromptWindow(BRect frame,
 	BButton* decline = new BButton(B_TRANSLATE("Decline"), new BMessage(kMsgDecline));
 	decline->SetTarget(this);
 
-	BLayoutBuilder::Group<>(top, B_VERTICAL, 8)
+	BLayoutBuilder::Group<>(top, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.Add(label)
 		.Add(scroll, 1.0)
-		.AddGroup(B_HORIZONTAL, 10)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(accept)
 			.Add(always)
 			.Add(decline)
 		.End()
-		.SetInsets(10, 10, 10, 10);
+		.SetInsets(B_USE_WINDOW_INSETS);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(top);

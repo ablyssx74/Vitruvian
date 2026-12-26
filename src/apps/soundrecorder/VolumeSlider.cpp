@@ -43,13 +43,17 @@ VolumeSlider::~VolumeSlider()
 void
 VolumeSlider::Draw(BRect updateRect)
 {
-	SetHighColor(189, 186, 189);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 	StrokeLine(BPoint(11, 1), BPoint(fRight, 1));
-	SetHighColor(0, 0, 0);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_4_TINT));
 	StrokeLine(BPoint(11, 2), BPoint(fRight, 2));
-	SetHighColor(255, 255, 255);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_LIGHTEN_MAX_TINT));
 	StrokeLine(BPoint(11, 14), BPoint(fRight, 14));
-	SetHighColor(231, 227, 231);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_LIGHTEN_2_TINT));
 	StrokeLine(BPoint(11, 15), BPoint(fRight, 15));
 
 	SetLowColor(ViewColor());
@@ -67,15 +71,18 @@ VolumeSlider::Draw(BRect updateRect)
 	FillRect(BRect(11, 5, position, 13));
 
 	if (fMediaPlayer)
-		SetHighColor(152, 152, 152);
+		SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT));
 	else
-		SetHighColor(200, 200, 200);
+		SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 	FillRect(BRect(position, 3, fRight, 13));
 
 	SetHighColor(102, 152, 102);
 	for (int i = 15; i <= fRight + 1; i += 5) {
 		if (i > position)
-			SetHighColor(128, 128, 128);
+			SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_3_TINT));
 		StrokeLine(BPoint(i, 8), BPoint(i, 9));
 	}
 

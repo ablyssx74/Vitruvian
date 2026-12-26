@@ -100,7 +100,8 @@ ChangeSummaryWindow::ChangeSummaryWindow(BWindow* parent,
 
 	BScrollView* scrollView = new BScrollView("scroll", fListView, 0, false,
 		true);
-	scrollView->SetExplicitMinSize(BSize(320, 220));
+	scrollView->SetExplicitMinSize(BSize(be_plain_font->StringWidth("M") * 32,
+		be_plain_font->Size() * 20));
 
 	BButton* cancelButton = new BButton("cancel", B_TRANSLATE("Cancel"),
 		new BMessage(B_QUIT_REQUESTED));

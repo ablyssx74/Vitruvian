@@ -43,9 +43,9 @@ SidebarView::SidebarView()
 	// The scroll view needs a layout to manage it, or it stays 1x1.
 	fScroll = new BScrollView("accounts-scroll", fList, 0, false, true,
 		B_NO_BORDER);
-	SetExplicitMinSize(BSize(150, B_SIZE_UNSET));
-	SetExplicitMaxSize(BSize(220, B_SIZE_UNSET));
-	SetExplicitPreferredSize(BSize(190, B_SIZE_UNSET));
+	SetExplicitMinSize(BSize(be_plain_font->StringWidth("M") * 15, B_SIZE_UNSET));
+	SetExplicitMaxSize(BSize(be_plain_font->StringWidth("M") * 22, B_SIZE_UNSET));
+	SetExplicitPreferredSize(BSize(be_plain_font->StringWidth("M") * 19, B_SIZE_UNSET));
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(fScroll);
 	SetViewColor(ui_color(B_PANEL_BACKGROUND_COLOR));

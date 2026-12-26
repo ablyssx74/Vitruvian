@@ -268,7 +268,8 @@ CameraWindow::CameraWindow(BRect frame)
 
 	fStatusLabel = new BStringView("status", B_TRANSLATE("Starting..."));
 
-	fView->SetExplicitMinSize(BSize(320, 240));
+	fView->SetExplicitMinSize(BSize(be_plain_font->StringWidth("M") * 32,
+		be_plain_font->Size() * 24));
 	fView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 
 	BGroupLayout* controls = NULL;

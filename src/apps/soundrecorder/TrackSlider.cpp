@@ -534,13 +534,17 @@ SliderOffscreenView::DrawX()
 	SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
 	FillRect(Bounds());
 	
-	SetHighColor(189, 186, 189);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 	StrokeLine(BPoint(11, SLIDER_BASE + 1), BPoint(fRight, SLIDER_BASE + 1));
-	SetHighColor(0, 0, 0);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_4_TINT));
 	StrokeLine(BPoint(11, SLIDER_BASE + 2), BPoint(fRight, SLIDER_BASE + 2));
-	SetHighColor(255, 255, 255);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_LIGHTEN_MAX_TINT));
 	StrokeLine(BPoint(11, SLIDER_BASE + 17), BPoint(fRight, SLIDER_BASE + 17));
-	SetHighColor(231, 227, 231);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_LIGHTEN_2_TINT));
 	StrokeLine(BPoint(11, SLIDER_BASE + 18), BPoint(fRight, SLIDER_BASE + 18));
 	
 	SetDrawingMode(B_OP_OVER);
@@ -554,7 +558,8 @@ SliderOffscreenView::DrawX()
 	DrawBitmapAsync(&rightBitmap, BRect(BPoint(5, 0), kLeftRightTrackSliderSize), 
 		BRect(rightPoint, rightPoint + kLeftRightTrackSliderSize-BPoint(5, 0)));
 		
-	SetHighColor(153, 153, 153);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT));
 	FillRect(BRect(11, SLIDER_BASE + 3, fLeftX - 9, SLIDER_BASE + 16));
 	FillRect(BRect(fRightX + 9, SLIDER_BASE + 3, fRight, SLIDER_BASE + 16));
 	if (fLeftX > 19) {
@@ -593,11 +598,13 @@ SliderOffscreenView::DrawX()
 	
 	int i = 17;
 	int j = 18;
-	SetHighColor(128, 128, 128);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_3_TINT));
 	for (; i < fLeftX - 9; i += 6) {
 		StrokeLine(BPoint(i, SLIDER_BASE + 7), BPoint(i, SLIDER_BASE + 13));
 	}
-	SetHighColor(179, 179, 179);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 	for (; j < fLeftX - 9; j += 6) {
 		StrokeLine(BPoint(j, SLIDER_BASE + 7), BPoint(j, SLIDER_BASE + 13));
 	}
@@ -621,11 +628,13 @@ SliderOffscreenView::DrawX()
 	while (j <= fRightX + 9)
 		j += 6;
 	
-	SetHighColor(128, 128, 128);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_3_TINT));
 	for (; i <= fRight + 1; i += 6) {
 		StrokeLine(BPoint(i, SLIDER_BASE + 7), BPoint(i, SLIDER_BASE + 13));
 	}
-	SetHighColor(179, 179, 179);
+	SetHighColor(tint_color(ui_color(
+			B_PANEL_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 	for (; j <= fRight + 1; j += 6) {
 		StrokeLine(BPoint(j, SLIDER_BASE + 7), BPoint(j, SLIDER_BASE + 13));
 	}

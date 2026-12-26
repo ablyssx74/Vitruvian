@@ -167,8 +167,8 @@ InCallWindow::InCallWindow(const char* number)
 		new BMessage('phSP'));
 
 	BGroupView* keypad = new BGroupView(B_TRANSLATE("Keypad"),
-		B_HORIZONTAL, 4);
-	BLayoutBuilder::Group<>(keypad, B_VERTICAL, 4)
+		B_HORIZONTAL, B_USE_HALF_ITEM_SPACING);
+	BLayoutBuilder::Group<>(keypad, B_VERTICAL, B_USE_HALF_ITEM_SPACING)
 		.AddGrid(4, 4)
 			.Add(new BButton("k1", "1", new BMessage(_DtmfMessage("1"))),
 				0, 0)

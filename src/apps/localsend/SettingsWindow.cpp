@@ -60,20 +60,20 @@ SettingsWindow::SettingsWindow(BRect frame, LocalSendSettings* settings,
 	BButton* save = new BButton(B_TRANSLATE("Save"), new BMessage(kMsgSave));
 	save->SetTarget(this);
 
-	BLayoutBuilder::Group<>(top, B_VERTICAL, 8)
+	BLayoutBuilder::Group<>(top, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.Add(fAliasControl)
 		.Add(fDestinationControl)
-		.AddGroup(B_VERTICAL, 4)
+		.AddGroup(B_VERTICAL, B_USE_HALF_ITEM_SPACING)
 			.Add(fPinCheck)
 			.Add(fPinControl)
 		.End()
-		.AddStrut(8)
+		.AddStrut(B_USE_DEFAULT_SPACING)
 		.Add(new BStringView("historyLabel", B_TRANSLATE("Transfer history:")))
 		.Add(historyScroll, 1.0)
-		.AddGroup(B_HORIZONTAL, 10)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(save)
 		.End()
-		.SetInsets(10, 10, 10, 10);
+		.SetInsets(B_USE_WINDOW_INSETS);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(top);

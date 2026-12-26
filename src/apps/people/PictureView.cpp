@@ -85,7 +85,7 @@ PictureView::PictureView(float width, float height, const entry_ref* ref)
 	fFocusChanging(false),
 	fOpenPanel(new BFilePanel(B_OPEN_PANEL))
 {
-	SetViewColor(255, 255, 255);
+	SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 
 	SetToolTip(B_TRANSLATE(
 		"Drop an image here,\n"

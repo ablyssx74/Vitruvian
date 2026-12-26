@@ -111,14 +111,15 @@ CalendarMenuWindow::CalendarMenuWindow(BPoint where)
 		.Add(_SetupButton("-", kYearDownMessage, height), 4, 0)
 		.Add(fYearLabel, 5, 0)
 		.Add(_SetupButton("+", kYearUpMessage, height), 6, 0)
-		.SetInsets(5.0, 0.0, 5.0, 0.0);
+		.SetInsets(B_USE_HALF_ITEM_INSETS, 0.0, B_USE_HALF_ITEM_INSETS, 0.0);
 	gridLayout->SetMinColumnWidth(1, be_plain_font->StringWidth("September"));
 
-	BGroupView* groupView = new BGroupView(B_VERTICAL, 10.0);
-	BView* view = BGroupLayoutBuilder(B_VERTICAL, 5.0)
+	BGroupView* groupView = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
+	BView* view = BGroupLayoutBuilder(B_VERTICAL, B_USE_HALF_ITEM_SPACING)
 		.Add(gridLayout->View())
 		.Add(fCalendarView)
-		.SetInsets(5.0, 5.0, 5.0, 5.0)
+		.SetInsets(B_USE_HALF_ITEM_INSETS, B_USE_HALF_ITEM_INSETS,
+			B_USE_HALF_ITEM_INSETS, B_USE_HALF_ITEM_INSETS)
 		.TopView();
 	groupView->AddChild(view);
 	AddChild(groupView);

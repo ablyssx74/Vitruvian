@@ -93,7 +93,9 @@ PoorManWindow::PoorManWindow(BRect frame)
 
 	fLoggingView->MakeEditable(false);	// user cannot change the text
 	fLoggingView->MakeSelectable(true);
-	fLoggingView->SetViewColor(WHITE);
+	fLoggingView->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+	fLoggingView->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+	fLoggingView->SetHighUIColor(B_DOCUMENT_TEXT_COLOR);
 	fLoggingView->SetStylable(true);
 
 	// create the scroll view
