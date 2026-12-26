@@ -108,6 +108,7 @@ private:
 				BString			keyring;
 				BString			path;
 			};
+			typedef BObjectList<Collection, true> CollectionList;
 
 			void				_ReplyOpenSession(GDBusMethodInvocation* invocation,
 									GVariant* parameters);
@@ -132,7 +133,7 @@ private:
 									GDBusMethodInvocation* invocation,
 									const BString& keyring);
 
-			bool				_LoadCollections(BObjectList<Collection>& collections);
+			bool				_LoadCollections(CollectionList& collections);
 			bool				_KeyringForPath(const char* path, BString& keyring,
 									bool* _isCollection);
 			bool				_UnlockKeyring(const BString& keyring);
@@ -153,7 +154,6 @@ private:
 			pthread_t			fThread;
 			bool				fRunning;
 			guint				fRegistrationId;
-			BObjectList<Collection> fRegistrations;
 			BKeyStore			fKeyStore;
 };
 
@@ -261,7 +261,7 @@ SecretServiceBridge::Impl::HandleGetProperty(const gchar* sender,
 		&& strcmp(propertyName, "Collections") == 0) {
 		GVariantBuilder builder;
 		g_variant_builder_init(&builder, G_VARIANT_TYPE("ao"));
-		BObjectList<Collection> collections;
+		CollectionList collections;
 		if (_LoadCollections(collections)) {
 			for (int32 i = 0; i < collections.CountItems(); i++) {
 				Collection* collection = collections.ItemAt(i);
@@ -343,7 +343,7 @@ SecretServiceBridge::Impl::_ReplyOpenSession(GDBusMethodInvocation* invocation,
 
 bool
 SecretServiceBridge::Impl::_LoadCollections(
-	BObjectList<Collection>& collections)
+	CollectionList& collections)
 {
 	uint32 cookie = 0;
 	BString keyring;
@@ -387,7 +387,7 @@ SecretServiceBridge::Impl::_KeyringForPath(const char* path, BString& keyring,
 	else
 		collectionName = rest;
 
-	BObjectList<Collection> collections;
+	CollectionList collections;
 	if (!_LoadCollections(collections))
 		return false;
 
@@ -556,7 +556,7 @@ SecretServiceBridge::Impl::_ReplySearchItems(
 	if (keyring.Length() > 0) {
 		_SearchKeyring(keyring, query, &unlocked, &locked);
 	} else {
-		BObjectList<Collection> collections;
+		CollectionList collections;
 		if (_LoadCollections(collections)) {
 			for (int32 i = 0; i < collections.CountItems(); i++) {
 				Collection* collection = collections.ItemAt(i);
@@ -683,7 +683,7 @@ SecretServiceBridge::Impl::_ReplyReadAlias(GDBusMethodInvocation* invocation,
 	}
 
 	BString keyring = kDefaultAlias;
-	BObjectList<Collection> collections;
+	CollectionList collections;
 	if (_LoadCollections(collections)) {
 		bool found = false;
 		for (int32 i = 0; i < collections.CountItems(); i++) {
@@ -722,7 +722,7 @@ SecretServiceBridge::Impl::_ReplyCollections(GDBusMethodInvocation* invocation)
 {
 	GVariantBuilder builder;
 	g_variant_builder_init(&builder, G_VARIANT_TYPE("ao"));
-	BObjectList<Collection> collections;
+	CollectionList collections;
 	if (_LoadCollections(collections)) {
 		for (int32 i = 0; i < collections.CountItems(); i++)
 			g_variant_builder_add(&builder, "o",
@@ -841,21 +841,16 @@ SecretServiceBridge::Impl::_ThreadLoop()
 		return;
 	}
 
-	BObjectList<Collection> collections;
+	CollectionList collections;
 	if (_LoadCollections(collections)) {
 		for (int32 i = 0; i < collections.CountItems(); i++) {
 			Collection* collection = collections.ItemAt(i);
 			guint id = g_dbus_connection_register_object(fConnection,
 				collection->path.String(), nodeInfo->interfaces[1], &kVTable,
 				this, NULL, &error);
-			if (id != 0)
-				fRegistrations.AddItem(collection);
-			else {
-				if (error != NULL) {
-					g_error_free(error);
-					error = NULL;
-				}
-				delete collection;
+			if (id == 0 && error != NULL) {
+				g_error_free(error);
+				error = NULL;
 			}
 		}
 	}
@@ -879,10 +874,6 @@ SecretServiceBridge::Impl::_ThreadLoop()
 	}
 
 	g_main_loop_run(fLoop);
-
-	for (int32 i = 0; i < fRegistrations.CountItems(); i++)
-		delete fRegistrations.ItemAt(i);
-	fRegistrations.MakeEmpty();
 
 	if (fRegistrationId != 0)
 		g_dbus_connection_unregister_object(fConnection, fRegistrationId);
