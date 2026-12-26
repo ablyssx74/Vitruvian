@@ -13,11 +13,14 @@
 
 #include "MouseSettings.h"
 
+#include <errno.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #include <FindDirectory.h>
 #include <File.h>
 #include <Path.h>
+#include <String.h>
 #include <View.h>
 
 #include <touchpad_settings.h>
@@ -339,14 +342,27 @@ MultipleMouseSettings::SaveSettings() const
 	if (status < B_OK)
 		return status;
 
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status = file.InitCheck();
-	if (status != B_OK)
-		return status;
-
 	BMessage message;
 	Archive(&message, true);
-	message.Flatten(&file);
+
+	BString tempPath(path.Path());
+	tempPath << ".tmp";
+
+	BFile file;
+	status = file.SetTo(tempPath.String(),
+		B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+	if (status == B_OK)
+		status = message.Flatten(&file);
+	if (status == B_OK)
+		status = file.Sync();
+	file.Unset();
+
+	if (status == B_OK && rename(tempPath.String(), path.Path()) != 0)
+		status = -errno;
+	if (status != B_OK) {
+		unlink(tempPath.String());
+		return status;
+	}
 
 	return B_OK;
 }

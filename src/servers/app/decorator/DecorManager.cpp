@@ -13,6 +13,10 @@
 
 #include "AddOnPath.h"
 
+#include <errno.h>
+#include <stdio.h>
+#include <unistd.h>
+
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
@@ -20,6 +24,7 @@
 #include <Message.h>
 #include <Path.h>
 #include <Rect.h>
+#include <String.h>
 
 #include <syslog.h>
 
@@ -334,6 +339,30 @@ static const char* kSettingsDir = "system/app_server";
 static const char* kSettingsFile = "decorator_settings";
 
 
+static status_t
+write_settings_atomic(const char* path, const BMessage& message)
+{
+	BString tempPath(path);
+	tempPath << ".tmp";
+
+	BFile file;
+	status_t status = file.SetTo(tempPath.String(),
+		B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+	if (status == B_OK)
+		status = message.Flatten(&file, NULL);
+	if (status == B_OK)
+		status = file.Sync();
+	file.Unset();
+
+	if (status == B_OK && rename(tempPath.String(), path) != 0)
+		status = -errno;
+	if (status != B_OK)
+		unlink(tempPath.String());
+
+	return status;
+}
+
+
 bool
 DecorManager::_LoadSettingsFromDisk()
 {
@@ -383,16 +412,11 @@ DecorManager::_SaveSettingsToDisk()
 		return false;
 
 	path.Append(kSettingsFile);
-	BFile file(path.Path(), B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE);
-	if (file.InitCheck() != B_OK)
-		return false;
 
 	BMessage settings;
 	if (settings.AddString("decorator", fCurrentDecorPath.String()) != B_OK)
 		return false;
-	if (settings.Flatten(&file) != B_OK)
-		return false;
 
-	return true;
+	return write_settings_atomic(path.Path(), settings) == B_OK;
 }
 

@@ -11,6 +11,9 @@
 
 #include "PreferencesWindow.h"
 
+#include <errno.h>
+#include <unistd.h>
+
 #include <Box.h>
 #include <Button.h>
 #include <Catalog.h>
@@ -32,6 +35,7 @@
 #include <Slider.h>
 #include <SpaceLayoutItem.h>
 #include <Spinner.h>
+#include <String.h>
 #include <View.h>
 
 #include "BarApp.h"
@@ -388,7 +392,7 @@ PreferencesWindow::_IsRevertable()
 
 
 status_t
-PreferencesWindow::_InitSettingsFile(BFile* file, bool write)
+PreferencesWindow::_InitSettingsFile(BFile* file)
 {
 	BPath prefsPath;
 	status_t status = GetDeskbarSettingsDirectory(prefsPath);
@@ -399,13 +403,7 @@ PreferencesWindow::_InitSettingsFile(BFile* file, bool write)
 	if (status != B_OK)
 		return status;
 
-	if (write) {
-		status = file->SetTo(prefsPath.Path(),
-			B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
-	} else
-		status = file->SetTo(prefsPath.Path(), B_READ_ONLY);
-
-	return status;
+	return file->SetTo(prefsPath.Path(), B_READ_ONLY);
 }
 
 
@@ -413,7 +411,7 @@ status_t
 PreferencesWindow::_LoadSettings(BMessage* settings)
 {
 	BFile prefsFile;
-	status_t status = _InitSettingsFile(&prefsFile, false);
+	status_t status = _InitSettingsFile(&prefsFile);
 	if (status != B_OK)
 		return status;
 
@@ -424,12 +422,33 @@ PreferencesWindow::_LoadSettings(BMessage* settings)
 status_t
 PreferencesWindow::_SaveSettings(BMessage* settings)
 {
-	BFile prefsFile;
-	status_t status = _InitSettingsFile(&prefsFile, true);
+	BPath prefsPath;
+	status_t status = GetDeskbarSettingsDirectory(prefsPath);
 	if (status != B_OK)
 		return status;
 
-	return settings->Flatten(&prefsFile);
+	status = prefsPath.Append(kSettingsFileName);
+	if (status != B_OK)
+		return status;
+
+	BString tempPath(prefsPath.Path());
+	tempPath << ".tmp";
+
+	BFile prefsFile;
+	status = prefsFile.SetTo(tempPath.String(),
+		B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+	if (status == B_OK)
+		status = settings->Flatten(&prefsFile);
+	if (status == B_OK)
+		status = prefsFile.Sync();
+	prefsFile.Unset();
+
+	if (status == B_OK && rename(tempPath.String(), prefsPath.Path()) != 0)
+		status = -errno;
+	if (status != B_OK)
+		unlink(tempPath.String());
+
+	return status;
 }
 
 

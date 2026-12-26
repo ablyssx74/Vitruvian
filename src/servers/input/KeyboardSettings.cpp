@@ -9,7 +9,12 @@
 */
  
 #include <FindDirectory.h>
+#include <errno.h>
+#include <stdio.h>
+#include <unistd.h>
+
 #include <File.h>
+#include <String.h>
 #include <Path.h>
 #include "KeyboardSettings.h"
 
@@ -70,8 +75,24 @@ KeyboardSettings::Save()
 		return;
 	if (path.Append(kb_settings_file) < B_OK)
 		return;
-	if (file.SetTo(path.Path(), B_WRITE_ONLY | B_CREATE_FILE) < B_OK)
-		return;
-	
-	file.Write(&fSettings, sizeof(kb_settings));
+
+	BString tempPath(path.Path());
+	tempPath << ".tmp";
+
+	status_t status = file.SetTo(tempPath.String(),
+		B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	if (status == B_OK) {
+		if (file.Write(&fSettings, sizeof(kb_settings))
+				!= (ssize_t)sizeof(kb_settings)) {
+			status = B_IO_ERROR;
+		}
+	}
+	if (status == B_OK)
+		status = file.Sync();
+	file.Unset();
+
+	if (status == B_OK && rename(tempPath.String(), path.Path()) != 0)
+		status = -errno;
+	if (status != B_OK)
+		unlink(tempPath.String());
 }

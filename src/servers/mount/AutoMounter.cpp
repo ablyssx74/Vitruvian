@@ -15,6 +15,7 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
@@ -31,6 +32,7 @@
 #include <Catalog.h>
 #include <Debug.h>
 #include <Directory.h>
+#include <File.h>
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <DiskDeviceList.h>
@@ -1239,12 +1241,39 @@ AutoMounter::_WriteSettings()
 	}
 
 	status_t result = message.Flatten(buffer, settingsSize);
+	if (result != B_OK) {
+		delete[] buffer;
+		return;
+	}
 
-	fPrefsFile.Seek(0, SEEK_SET);
-	fPrefsFile.SetSize(0);
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path, true) == B_OK
+		&& path.Append(kMountServerSettings) == B_OK) {
+		BString tempPath(path.Path());
+		tempPath << ".tmp";
 
-	result = fPrefsFile.Write(buffer, (size_t)settingsSize);
-	if (result != settingsSize)
+		BFile file;
+		result = file.SetTo(tempPath.String(),
+			B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+		if (result == B_OK) {
+			ssize_t written = file.Write(buffer, (size_t)settingsSize);
+			result = written == settingsSize ? B_OK
+				: (written < 0 ? (status_t)written : B_IO_ERROR);
+		}
+		if (result == B_OK)
+			result = file.Sync();
+		file.Unset();
+
+		if (result == B_OK && rename(tempPath.String(), path.Path()) != 0)
+			result = -errno;
+		if (result == B_OK) {
+			// the old handle points at the replaced file
+			fPrefsFile.SetTo(path.Path(), O_RDWR);
+		} else
+			unlink(tempPath.String());
+	}
+
+	if (result != B_OK)
 		PRINT(("error writing automounter settings, %s\n", strerror(result)));
 
 	delete [] buffer;

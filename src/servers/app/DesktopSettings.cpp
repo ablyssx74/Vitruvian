@@ -13,10 +13,16 @@
 #include "DesktopSettings.h"
 #include "DesktopSettingsPrivate.h"
 
+#include <errno.h>
+#include <stdio.h>
+#include <unistd.h>
+
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
+#include <Message.h>
 #include <Path.h>
+#include <String.h>
 
 #include <DefaultColors.h>
 #include <InterfaceDefs.h>
@@ -30,6 +36,30 @@
 #include "HWInterface.h"
 #include "ServerConfig.h"
 #include "SystemPalette.h"
+
+
+static status_t
+write_settings_atomic(const char* path, const BMessage& message)
+{
+	BString tempPath(path);
+	tempPath << ".tmp";
+
+	BFile file;
+	status_t status = file.SetTo(tempPath.String(),
+		B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+	if (status == B_OK)
+		status = message.Flatten(&file, NULL);
+	if (status == B_OK)
+		status = file.Sync();
+	file.Unset();
+
+	if (status == B_OK && rename(tempPath.String(), path) != 0)
+		status = -errno;
+	if (status != B_OK)
+		unlink(tempPath.String());
+
+	return status;
+}
 
 
 DesktopSettingsPrivate::DesktopSettingsPrivate(server_read_only_memory* shared)
@@ -384,12 +414,7 @@ DesktopSettingsPrivate::Save(uint32 mask)
 				settings.AddMessage("workspace", &fWorkspaceMessages[i]);
 			}
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+			status = write_settings_atomic(path.Path(), settings);
 		}
 	}
 
@@ -412,12 +437,7 @@ DesktopSettingsPrivate::Save(uint32 mask)
 
 			settings.AddInt32("hinting", gDefaultHintingMode);
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+			status = write_settings_atomic(path.Path(), settings);
 		}
 	}
 
@@ -431,12 +451,7 @@ DesktopSettingsPrivate::Save(uint32 mask)
 			settings.AddBool("accept first click", fAcceptFirstClick);
 			settings.AddFloat("cursor scale", fCursorScale);
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+			status = write_settings_atomic(path.Path(), settings);
 		}
 	}
 
@@ -446,12 +461,7 @@ DesktopSettingsPrivate::Save(uint32 mask)
 			BMessage settings('asdg');
 			settings.AddBool("show", fShowAllDraggers);
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+			status = write_settings_atomic(path.Path(), settings);
 		}
 	}
 
@@ -461,12 +471,7 @@ DesktopSettingsPrivate::Save(uint32 mask)
 			BMessage settings('asdp');
 			settings.AddBool("vrr", fVariableRefresh);
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+			status = write_settings_atomic(path.Path(), settings);
 		}
 	}
 
@@ -502,12 +507,7 @@ DesktopSettingsPrivate::Save(uint32 mask)
 				settings.AddInt32(colorName, (const int32&)fShared.colors[i]);
 			}
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+			status = write_settings_atomic(path.Path(), settings);
 		}
 	}
 

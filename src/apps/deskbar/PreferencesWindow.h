@@ -52,7 +52,7 @@ private:
 			bool			_IsDefaultable();
 			bool			_IsRevertable();
 
-			status_t		_InitSettingsFile(BFile* file, bool write);
+			status_t		_InitSettingsFile(BFile* file);
 			status_t		_LoadSettings(BMessage* settings);
 			status_t		_SaveSettings(BMessage* settings);
 
