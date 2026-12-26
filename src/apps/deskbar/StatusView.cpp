@@ -510,11 +510,31 @@ TReplicantTray::InitAddOnSupport()
 						--i;
 					}
 				}
-			}
+			} else
+				_LoadDefaultAddOns();
 		}
 	}
 }
 
+
+void
+TReplicantTray::_LoadDefaultAddOns()
+{
+	static const char* const kDefaultAddOns[] = {
+		"/system/apps/ProcessController",
+		"/system/apps/NetworkStatus",
+		"/system/apps/AudioMixer"
+	};
+
+	fAddOnSettings.MakeEmpty();
+	for (size_t i = 0; i < B_COUNT_OF(kDefaultAddOns); i++) {
+		BEntry entry(kDefaultAddOns[i]);
+		int32 id;
+		if (entry.Exists())
+			LoadAddOn(&entry, &id, true);
+	}
+	_SaveSettings();
+}
 
 void
 TReplicantTray::DeleteAddOnSupport()

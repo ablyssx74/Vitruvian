@@ -154,6 +154,7 @@ private:
 										float replicantWidth);
 				BShelf*				Shelf() const;
 
+				void				_LoadDefaultAddOns();
 				status_t			_SaveSettings();
 
 	friend class TReplicantShelf;
