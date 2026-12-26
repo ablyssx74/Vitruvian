@@ -3903,12 +3903,10 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		case kMsgLockScreen:
 		case kMsgUnlockScreen:
 		{
-			// Only root, the desktop user or app_server itself may lock.
-			uid_t sender = link.SenderUid();
-			if (sender != 0 && sender != (uid_t)fUserID
-				&& sender != getuid()) {
+			// Only app_server itself requests screen locking.
+			if (link.SenderTeam() != getpid()) {
 				syslog(LOG_WARNING, "app_server: screen lock request from "
-					"uid %d rejected\n", (int)sender);
+					"team %d rejected\n", (int)link.SenderTeam());
 				break;
 			}
 
