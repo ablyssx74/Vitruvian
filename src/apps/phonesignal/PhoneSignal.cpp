@@ -8,6 +8,8 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Invoker.h>
+#include <Messenger.h>
 #include <Catalog.h>
 #include <Deskbar.h>
 #include <Entry.h>
@@ -42,15 +44,20 @@ our_image(image_info& image)
 }
 
 
+static const uint32 kMsgInstallChoice = 'inst';
+
+
 class PhoneSignal : public BApplication {
 public:
 	PhoneSignal();
 
 	virtual void	ArgvReceived(int32 argc, char** argv);
 	virtual void	ReadyToRun();
+	virtual	void	MessageReceived(BMessage* message);
 
 private:
 	status_t		_InstallReplicantInDeskbar();
+	void		_ShowWindow();
 
 	bool			fAutoInstallInDeskbar;
 	bool			fQuitImmediately;
@@ -144,13 +151,40 @@ PhoneSignal::ReadyToRun()
 			B_TRANSLATE("Run in window"), B_TRANSLATE("Install in Deskbar"),
 			NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 
-		if (alert->Go() == 1) {
-			_InstallReplicantInDeskbar();
-			Quit();
-			return;
-		}
+		alert->Go(new BInvoker(new BMessage(kMsgInstallChoice),
+			BMessenger(this)));
+		return;
 	}
 
+	_ShowWindow();
+}
+
+
+void
+PhoneSignal::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kMsgInstallChoice:
+		{
+			int32 which;
+			if (message->FindInt32("which", &which) == B_OK && which == 1) {
+				_InstallReplicantInDeskbar();
+				Quit();
+			} else
+				_ShowWindow();
+			break;
+		}
+
+		default:
+			BApplication::MessageReceived(message);
+			break;
+	}
+}
+
+
+void
+PhoneSignal::_ShowWindow()
+{
 	// Single-window utility: closing the window quits the app.
 	BWindow* window = new BWindow(BRect(120, 120, 443, 213),
 		B_TRANSLATE("Phone signal"), B_TITLED_WINDOW,

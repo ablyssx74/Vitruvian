@@ -11,6 +11,8 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Invoker.h>
+#include <Messenger.h>
 #include <Catalog.h>
 #include <Deskbar.h>
 #include <Entry.h>
@@ -28,6 +30,10 @@
 #define B_TRANSLATION_CONTEXT "PowerStatus"
 
 
+static const uint32 kMsgInstallChoice = 'inst';
+static const uint32 kMsgNoBattery = 'nobt';
+
+
 class PowerStatus : public BApplication {
 	public:
 		PowerStatus();
@@ -35,9 +41,13 @@ class PowerStatus : public BApplication {
 
 		virtual void	ArgvReceived(int32 argc, char** argv);
 		virtual	void	ReadyToRun();
+		virtual	void	MessageReceived(BMessage* message);
 		virtual void	AboutRequested();
 
 	private:
+				void	_InstallInDeskbar();
+				void	_ShowWindow();
+
 		bool fAutoInstallInDeskbar;
 };
 
@@ -111,9 +121,13 @@ PowerStatus::ReadyToRun()
 			text.ReplaceFirst("%appname%", B_TRANSLATE_SYSTEM_NAME("PowerStatus"));
 			BAlert* alert = new BAlert("", text, B_TRANSLATE("Too bad!"),
 				NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-			if (!fAutoInstallInDeskbar)
-				alert->Go();
-			Quit();
+			if (fAutoInstallInDeskbar) {
+				Quit();
+				return;
+			}
+
+			alert->Go(new BInvoker(new BMessage(kMsgNoBattery),
+				BMessenger(this)));
 			return;
 		}
 	}
@@ -139,21 +153,65 @@ PowerStatus::ReadyToRun()
 			B_TRANSLATE("Install in Deskbar"), NULL, B_WIDTH_AS_USUAL,
 			B_WARNING_ALERT);
 
-		if (fAutoInstallInDeskbar || alert->Go()) {
-			image_info info;
-			entry_ref ref;
-
-			if (our_image(info) == B_OK
-				&& get_ref_for_path(info.name, &ref) == B_OK) {
-				BDeskbar deskbar;
-				deskbar.AddItem(&ref);
-			}
-
+		if (fAutoInstallInDeskbar) {
+			delete alert;
+			_InstallInDeskbar();
 			Quit();
 			return;
 		}
+
+		alert->Go(new BInvoker(new BMessage(kMsgInstallChoice),
+			BMessenger(this)));
+		return;
 	}
 
+	_ShowWindow();
+}
+
+
+void
+PowerStatus::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kMsgInstallChoice:
+		{
+			int32 which;
+			if (message->FindInt32("which", &which) == B_OK && which == 1) {
+				_InstallInDeskbar();
+				Quit();
+			} else
+				_ShowWindow();
+			break;
+		}
+
+		case kMsgNoBattery:
+			Quit();
+			break;
+
+		default:
+			BApplication::MessageReceived(message);
+			break;
+	}
+}
+
+
+void
+PowerStatus::_InstallInDeskbar()
+{
+	image_info info;
+	entry_ref ref;
+
+	if (our_image(info) == B_OK
+		&& get_ref_for_path(info.name, &ref) == B_OK) {
+		BDeskbar deskbar;
+		deskbar.AddItem(&ref);
+	}
+}
+
+
+void
+PowerStatus::_ShowWindow()
+{
 	BWindow* window = new PowerStatusWindow();
 	window->Show();
 }

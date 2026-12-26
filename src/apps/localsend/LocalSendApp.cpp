@@ -257,8 +257,8 @@ LocalSendApp::ReadyToRun()
 			B_TRANSLATE("LocalSend could not start its network services.\n"
 				"Another application may be using the LocalSend port."),
 			B_TRANSLATE("Quit"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		alert->Go();
-		Quit();
+		alert->Go(new BInvoker(new BMessage(B_QUIT_REQUESTED),
+			BMessenger(this)));
 		return;
 	}
 

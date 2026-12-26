@@ -8,6 +8,8 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Invoker.h>
+#include <Messenger.h>
 #include <Catalog.h>
 #include <Deskbar.h>
 #include <Entry.h>
@@ -21,6 +23,9 @@
 #define B_TRANSLATION_CONTEXT "LocationStatus"
 
 
+static const uint32 kMsgInstallChoice = 'inst';
+
+
 class LocationStatus : public BApplication {
 public:
 					LocationStatus();
@@ -28,9 +33,11 @@ public:
 
 	virtual	void	ArgvReceived(int32 argc, char** argv);
 	virtual	void	ReadyToRun();
+	virtual	void	MessageReceived(BMessage* message);
 
 private:
 			void	_InstallReplicantInDeskbar();
+			void		_ShowWindow();
 
 			bool	fAutoInstallInDeskbar;
 			bool	fQuitImmediately;
@@ -156,13 +163,40 @@ LocationStatus::ReadyToRun()
 			B_TRANSLATE("Run in window"), B_TRANSLATE("Install in Deskbar"),
 			NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 
-		if (alert->Go() == 1) {
-			_InstallReplicantInDeskbar();
-			Quit();
-			return;
-		}
+		alert->Go(new BInvoker(new BMessage(kMsgInstallChoice),
+			BMessenger(this)));
+		return;
 	}
 
+	_ShowWindow();
+}
+
+
+void
+LocationStatus::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kMsgInstallChoice:
+		{
+			int32 which;
+			if (message->FindInt32("which", &which) == B_OK && which == 1) {
+				_InstallReplicantInDeskbar();
+				Quit();
+			} else
+				_ShowWindow();
+			break;
+		}
+
+		default:
+			BApplication::MessageReceived(message);
+			break;
+	}
+}
+
+
+void
+LocationStatus::_ShowWindow()
+{
 	BWindow* window = new LocationStatusWindow();
 	window->Show();
 }

@@ -13,6 +13,8 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Invoker.h>
+#include <Messenger.h>
 #include <Catalog.h>
 #include <Deskbar.h>
 #include <Entry.h>
@@ -27,6 +29,9 @@
 #define B_TRANSLATION_CONTEXT "NetworkStatus"
 
 
+static const uint32 kMsgInstallChoice = 'inst';
+
+
 class NetworkStatus : public BApplication {
 	public:
 		NetworkStatus();
@@ -34,12 +39,14 @@ class NetworkStatus : public BApplication {
 
 		virtual	void	ArgvReceived(int32 argc, char** argv);
 		virtual	void	ReadyToRun();
+		virtual	void	MessageReceived(BMessage* message);
 		virtual void	AboutRequested();
 
 			status_t	DeskbarInstallStatus() const
 								{ return fDeskbarInstallStatus; }
 	private:
 			status_t	_InstallReplicantInDeskbar();
+			void		_ShowWindow();
 
 			bool	fAutoInstallInDeskbar;
 			bool	fQuitImmediately;
@@ -173,13 +180,40 @@ NetworkStatus::ReadyToRun()
 			B_TRANSLATE("Run in window"), B_TRANSLATE("Install in Deskbar"),
 			NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 
-		if (alert->Go() == 1) {
-			fDeskbarInstallStatus = _InstallReplicantInDeskbar();
-			Quit();
-			return;
-		}
+		alert->Go(new BInvoker(new BMessage(kMsgInstallChoice),
+			BMessenger(this)));
+		return;
 	}
 
+	_ShowWindow();
+}
+
+
+void
+NetworkStatus::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kMsgInstallChoice:
+		{
+			int32 which;
+			if (message->FindInt32("which", &which) == B_OK && which == 1) {
+				fDeskbarInstallStatus = _InstallReplicantInDeskbar();
+				Quit();
+			} else
+				_ShowWindow();
+			break;
+		}
+
+		default:
+			BApplication::MessageReceived(message);
+			break;
+	}
+}
+
+
+void
+NetworkStatus::_ShowWindow()
+{
 	BWindow* window = new NetworkStatusWindow();
 	window->Show();
 }
