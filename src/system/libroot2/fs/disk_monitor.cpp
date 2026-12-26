@@ -484,12 +484,21 @@ __attribute__((destructor))
 static void
 disk_monitor_cleanup()
 {
-	// Not joined: the thread may be inside a callout holding libc state.
-	std::lock_guard<std::mutex> guard(gWatchLock);
-	if (gWatchContext)
-		gWatchContext->RequestExit();
-	if (gWatchThread.joinable())
-		gWatchThread.detach();
+	std::thread thread;
+	{
+		std::lock_guard<std::mutex> guard(gWatchLock);
+		if (gWatchContext)
+			gWatchContext->RequestExit();
+		thread = std::move(gWatchThread);
+	}
+	// Joined unlocked: the thread takes gWatchLock in its callouts. An exit
+	// from the watcher thread itself cannot join it.
+	if (!thread.joinable())
+		return;
+	if (thread.get_id() == std::this_thread::get_id())
+		thread.detach();
+	else
+		thread.join();
 }
 
 
