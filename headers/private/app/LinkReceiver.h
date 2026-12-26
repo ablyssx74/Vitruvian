@@ -65,6 +65,7 @@ class LinkReceiver {
 		virtual status_t ReadFromPort(bigtime_t timeout);
 		virtual status_t AdjustReplyBuffer(bigtime_t timeout);
 		void ResetBuffer();
+		bool StringFits(int32 length) const;
 
 		port_id fReceivePort;
 

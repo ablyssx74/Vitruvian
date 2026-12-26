@@ -499,6 +499,20 @@ LinkReceiver::Read(void *data, ssize_t passedSize)
 }
 
 
+bool
+LinkReceiver::StringFits(int32 length) const
+{
+	if (length < 0 || fReplySize == 0)
+		return false;
+
+	// strings of kMaxBufferSize or more travel in an area
+	size_t needed = (size_t)length >= kMaxBufferSize
+		? sizeof(area_id) : (size_t)length;
+	int32 remaining = fRecvStart + fReplySize - fRecvPosition;
+	return remaining >= 0 && needed <= (size_t)remaining;
+}
+
+
 status_t
 LinkReceiver::ReadString(char** _string, size_t* _length)
 {
@@ -509,8 +523,8 @@ LinkReceiver::ReadString(char** _string, size_t* _length)
 		return status;
 
 	char *string;
-	if (length < 0) {
-		status = B_ERROR;
+	if (!StringFits(length)) {
+		status = B_BAD_VALUE;
 		goto err;
 	}
 
@@ -554,8 +568,8 @@ LinkReceiver::ReadString(BString &string, size_t* _length)
 	if (status < B_OK)
 		return status;
 
-	if (length < 0) {
-		status = B_ERROR;
+	if (!StringFits(length)) {
+		status = B_BAD_VALUE;
 		goto err;
 	}
 
