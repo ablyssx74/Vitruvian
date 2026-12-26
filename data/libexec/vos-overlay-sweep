@@ -84,6 +84,39 @@ same() { # same FILE IMAGEFILE: the same content, permissions and owner
 # one line for each file of an image tree: its path, size, date, permissions and owner (nothing is read)
 image_list() { find "$1" -type f -printf '%P\t%s %T@ %m %U %G\n' 2>/dev/null | LC_ALL=C sort; }
 
+# A folder of a layer can be marked "opaque": it then hides the image's whole folder, not only the files it holds itself.
+# Once a stale copy is removed from such a folder (or a parent of it), the mark would hide the image's newer file too.
+opaque() { [ "$(getfattr -h --only-values -n trusted.overlay.opaque "$1" 2>/dev/null)" = y ]; }
+
+unhide() { # unhide LAYER PATH: drop the mark from the folders above the removed file that the image also has
+	_d=$2
+	while :; do
+		case "$_d" in */*) _d=${_d%/*} ;; *) return 0 ;; esac
+		_u=$DATA/$1-layer/upper/$_d
+		[ -d "$NEW/$1/$_d" ] && opaque "$_u" && setfattr -h -x trusted.overlay.opaque "$_u" \
+			&& { copies=$((copies + 1)); say "/$1/$_d shows the image's files again"; }
+	done
+}
+
+# Empty opaque folders over folders that the image has files in: left by sweeps that did not call unhide, they hide
+# those files (a program's library, helper programs). Deepest first, so that a parent that only held them goes too.
+repair_hidden() {
+	for layer in usr system; do
+		U=$DATA/$layer-layer/upper
+		[ -d "$U" ] || continue
+		find "$U" -mindepth 1 -depth -type d -empty 2>/dev/null > /run/vos-overlay-empty.list
+		while IFS= read -r d; do
+			rel=${d#"$U"/}
+			opaque "$d" || continue
+			[ -d "$NEW/$layer/$rel" ] && [ -n "$(ls -A "$NEW/$layer/$rel" 2>/dev/null)" ] || continue
+			if [ "$MODE" = check ]; then say "hides the image's files: /$layer/$rel"
+			elif rmdir -- "$d"; then copies=$((copies + 1)); say "removed the empty folder that hid the image's /$layer/$rel"
+			fi
+		done < /run/vos-overlay-empty.list
+		rm -f /run/vos-overlay-empty.list
+	done
+}
+
 sweep_copies() {
 	owned=$(mktemp) || return 0
 	cat "$DATA"/bundles/*/files > "$owned" 2>/dev/null || true
@@ -92,9 +125,13 @@ sweep_copies() {
 		[ -d "$U" ] || continue
 		# Only a file that differs between the two images can have a stale copy, so only those are looked at: the layers
 		# can hold tens of thousands of files, the images differ in a few hundred, and the boot waits for this.
-		image_list "$OLD/$layer" > "$owned.old"
-		image_list "$NEW/$layer" > "$owned.new"
-		LC_ALL=C comm -13 "$owned.old" "$owned.new" | cut -f1 | sed "s#^#/$layer/#" > "$owned.changed"
+		if [ -n "$LIST" ]; then
+			grep "^/$layer/" "$LIST" > "$owned.changed"
+		else
+			image_list "$OLD/$layer" > "$owned.old"
+			image_list "$NEW/$layer" > "$owned.new"
+			LC_ALL=C comm -13 "$owned.old" "$owned.new" | cut -f1 | sed "s#^#/$layer/#" > "$owned.changed"
+		fi
 		# (the bundles' files are dropped here too)
 		find "$U" -type f -printf "/$layer/%P\n" 2>/dev/null | grep -xF -f "$owned.changed" | grep -vxF -f "$owned" > "$owned.list"
 		while IFS= read -r p; do
@@ -105,15 +142,28 @@ sweep_copies() {
 			same "$f" "$OLD$p" || continue        # not the previous image's file: the user's own, leave it
 			if [ "$MODE" = check ]; then say "stale copy: $p"
 			elif rm -f -- "$f"; then copies=$((copies + 1)); say "removed the stale copy of $p (the previous image's file)"
+				unhide "$layer" "${p#/"$layer"/}"
 			fi
 		done < "$owned.list"
 	done
 	rm -f "$owned" "$owned.list" "$owned.old" "$owned.new" "$owned.changed"
 }
 
+# The list of changed files that upgrade-system left, if it is the one for this step (from the other slot's image to
+# the running one). Without it the two images are compared here.
+change_list() {
+	LIST=
+	_l=$DATA/upgrade/image-changes
+	[ -f "$_l" ] || return 0
+	[ "$(sed -n '1s/^from=//p' "$_l")" = "$(cat "$OLD/usr/lib/vos/image-version" 2>/dev/null)" ] || return 0
+	[ "$(sed -n '2s/^to=//p' "$_l")" = "$CUR" ] || return 0
+	LIST=$_l
+}
+
 copies=0
 if [ -n "$NEW" ]; then
-	[ -n "$OLD" ] && sweep_copies
+	[ -n "$OLD" ] && { change_list; sweep_copies; }
+	repair_hidden
 else
 	view=$(mktemp -d) && mkdir "$view/new" "$view/old" && mount --bind / "$view/new" && {
 		NEW=$view/new
@@ -127,7 +177,8 @@ else
 					&& OLD=$view/old
 			fi
 		fi
-		if [ -n "$OLD" ]; then sweep_copies; umount "$view/old"; fi
+		if [ -n "$OLD" ]; then change_list; sweep_copies; umount "$view/old"; fi
+		repair_hidden
 		umount "$view/new"
 	}
 	[ -n "${view:-}" ] && rmdir "$view/new" "$view/old" "$view" 2>/dev/null
@@ -139,6 +190,7 @@ if [ "$MODE" = check ]; then
 	say "$found orphaned entries (nothing changed)"
 else
 	mkdir -p "$(dirname "$STAMP")" && echo "$CUR" > "$STAMP"
+	rm -f "${VOS_SWEEP_DATA:-/data}/upgrade/image-changes"
 	say "done for $CUR: $removed orphaned entries and $copies stale copies removed"
 fi
 exit 0

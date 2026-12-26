@@ -137,6 +137,9 @@ mount "$OTHERDEV" "$T"
 vos_slot_unpack "$WORK/$image" "$T"
 vos_slot_prepare "$ESPDEV" "$other"
 [ -f /usr/bin/vos-bundle ] && sh /usr/bin/vos-bundle reconcile "$T" || true
+log "Comparing the two images (the first start of the new one is quicker for it)"
+( vos_record_image_changes "$T" "$WORK/image-changes" ) || true
+VOS_CHANGES_DONE=1
 # The boot menu is part of the image: take it from the NEW image (its boot defaults come with it),
 # and from this system's own copy of the code when the new image predates the function.
 rm -f "$WORK/grub.cfg.new"

@@ -27,6 +27,31 @@ vos_image_version() {
 	awk '/^Package: vos$/ {f=1; next} f && /^Version:/ {print $2; exit} /^$/ {f=0}' "$1/var/lib/dpkg/status"
 }
 
+# vos_record_image_changes NEW FILE: write FILE, the files of /usr and /system that differ between the running image and
+# the image in NEW. vos-overlay-sweep needs that list on the first start of the new image; comparing the two images
+# takes many seconds, so the upgrade does it (while the desktop is in use) instead of that start. The comparison is the
+# sweep's own (path, size, date, permissions, owner). Nothing is written when it fails: the sweep then compares itself.
+# (Needs a private mount namespace: it looks at the running image without the layers over it.)
+vos_record_image_changes() {
+	_ic_new="$1"; _ic_file="$2"
+	_ic_old=$(mktemp -d /run/vos-running.XXXXXX) || return 0
+	mount --bind / "$_ic_old" || { rmdir "$_ic_old"; return 0; }
+	_ic_tmp=$(mktemp -d /run/vos-changes.XXXXXX) && mkdir -p "$(dirname "$_ic_file")" && {
+		printf 'from=%s\n' "$(cat "$_ic_old/usr/lib/vos/image-version" 2>/dev/null)"
+		printf 'to=%s\n' "$(cat "$_ic_new/usr/lib/vos/image-version" 2>/dev/null)"
+		for _ic_l in usr system; do
+			find "$_ic_old/$_ic_l" -type f -printf '%P\t%s %T@ %m %U %G\n' 2>/dev/null | LC_ALL=C sort > "$_ic_tmp/old"
+			find "$_ic_new/$_ic_l" -type f -printf '%P\t%s %T@ %m %U %G\n' 2>/dev/null | LC_ALL=C sort > "$_ic_tmp/new"
+			[ -s "$_ic_tmp/old" ] && [ -s "$_ic_tmp/new" ] || exit 1
+			LC_ALL=C comm -13 "$_ic_tmp/old" "$_ic_tmp/new" | cut -f1 | sed "s#^#/$_ic_l/#"
+		done
+	} > "$_ic_file.new" && mv -f "$_ic_file.new" "$_ic_file"
+	rm -f "$_ic_file.new"
+	[ -z "${_ic_tmp:-}" ] || rm -rf "$_ic_tmp"
+	umount "$_ic_old" && rmdir "$_ic_old"
+	return 0
+}
+
 # vos_write_bundle_args FILE KVER: kernel arguments the installed bundles ask for, as a GRUB script.
 # A bundle that was built for another kernel contributes nothing (its modules would not load).
 vos_write_bundle_args() {
@@ -173,6 +198,13 @@ vos_slot_prepare() {
 # image, so an upgrade rewrites it from the NEW image (upgrade-system) and a fresh install
 # writes it from the installer. The grubenv next to it (vos_slot, vos_next, vos_extra) is not touched.
 vos_write_grub_cfg() {
+	# The upgrade-system of an older release does not record the image changes itself, but it calls this function from
+	# the NEW image (to make $WORK/grub.cfg.new, with the new slot mounted on $T): recorded from here, the first start of
+	# this release is already quick.
+	if [ -z "${VOS_CHANGES_DONE:-}" ] && [ "${1##*/}" = grub.cfg.new ] && [ -n "${WORK:-}" ] && [ -n "${T:-}" ] \
+		&& [ -d "$T/usr" ]; then
+		( vos_record_image_changes "$T" "$WORK/image-changes" ) || true
+	fi
 	cat > "$1.part" <<'XEOF3'
 # V\OS A/B boot. grubenv (this directory) holds:
 #   vos_slot   the slot that is known to boot (a or b)
