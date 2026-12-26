@@ -43,7 +43,7 @@ public:
 	// Navigation
 			void				LoadURL(const char* url);
 			void				LoadHTML(const char* html,
-									const char* baseURL = nullptr);
+									const char* baseURL = NULL);
 			void				GoBack();
 			void				GoForward();
 			void				Reload();
@@ -113,7 +113,7 @@ public:
 
 	// Downloads a URI; a non-empty destination pins the save path.
 			void				DownloadURI(const char* uri,
-									const char* destination = nullptr);
+									const char* destination = NULL);
 
 	// Page scripts and styles: applied to every document the view
 	// loads (NetPlus injects the search template for the start page).
