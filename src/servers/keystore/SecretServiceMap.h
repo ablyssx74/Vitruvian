@@ -46,8 +46,7 @@ ss_ItemPath(const char* keyring, const char* identifier,
 	const char* username, char* _path, size_t pathCapacity);
 
 
-/* True when every query attribute is present with the same value.
-   A query containing the attribute "any" matches every item. */
+/* True when every query attribute is present with the same value. */
 int
 ss_AttributesMatch(const SsAttributeSet* query, const SsAttributeSet* stored);
 

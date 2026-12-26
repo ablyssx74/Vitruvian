@@ -99,12 +99,6 @@ ss_AttributesMatch(const SsAttributeSet* query, const SsAttributeSet* stored)
 	if (query->count == 0)
 		return 0;
 
-	/* The "any" attribute is a wildcard used to list every item. */
-	for (int i = 0; i < query->count; i++) {
-		if (strcmp(query->items[i].key, "any") == 0)
-			return 1;
-	}
-
 	for (int i = 0; i < query->count; i++) {
 		int found = 0;
 		for (int j = 0; j < stored->count; j++) {
