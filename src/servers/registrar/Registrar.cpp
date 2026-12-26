@@ -317,6 +317,23 @@ Registrar::_MessageReceived(BMessage *message)
 
 	switch (message->what) {
 		case kMsgRosterSanityCheck:
+		case kMsgLogindPrepareForShutdown:
+		case kMsgLogindPrepareForSleep:
+		case kMsgLogindSleepRefused:
+		case kMsgSleepNotified:
+		case kMsgSleepRelease:
+		case kMsgSleepLockDone:
+		case kMsgLogindSessionLock:
+		case kMsgBatteryCheck:
+			if (!sender_is_internal(message)
+				&& BMessage::Private(message).SenderTeam() != getpid()) {
+				return;
+			}
+			break;
+	}
+
+	switch (message->what) {
+		case kMsgRosterSanityCheck:
 			fRoster->CheckSanity();
 			if (fSanityCheckEvent != NULL) {
 				fSanityCheckEvent->SetTime(system_time() + kSanityCheckInterval);

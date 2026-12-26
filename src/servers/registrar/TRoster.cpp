@@ -365,6 +365,11 @@ TRoster::HandleCompleteRegistration(BMessage* request)
 	// port
 	if (error == B_OK && port < 0)
 		SET_ERROR(error, B_BAD_VALUE);
+	if (error == B_OK) {
+		port_info portInfo;
+		if (get_port_info(port, &portInfo) != B_OK || portInfo.team != team)
+			error = B_NOT_ALLOWED;
+	}
 
 	// thread
 	if (error == B_OK && thread < 0)

@@ -79,7 +79,7 @@ RecentApps::~RecentApps()
 status_t
 RecentApps::Add(const char *appSig, int32 appFlags)
 {
-	if (appSig == NULL)
+	if (appSig == NULL || !BMimeType::IsValid(appSig))
 		return B_BAD_VALUE;
 
 	// don't add background apps, as well as Tracker and Deskbar to the list

@@ -109,7 +109,7 @@ RecentEntries::~RecentEntries()
 status_t
 RecentEntries::Add(const entry_ref *ref, const char *appSig)
 {
-	if (ref == NULL || appSig == NULL)
+	if (ref == NULL || appSig == NULL || !BMimeType::IsValid(appSig))
 		return B_BAD_VALUE;
 
 	BPath path(ref);
