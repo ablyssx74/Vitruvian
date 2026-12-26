@@ -23,6 +23,7 @@
 static const uint32 kMessageDisallow = 'btda';
 static const uint32 kMessageOnce = 'btao';
 static const uint32 kMessageAlways = 'btaa';
+static const bigtime_t kRequestTimeout = 120000000;
 
 
 AppAccessRequestWindow::AppAccessRequestWindow(const char* keyringName,
@@ -160,8 +161,15 @@ AppAccessRequestWindow::RequestAppAccess(bool& allowAlways)
 	Show();
 	Activate();
 
-	while (acquire_sem(fDoneSem) == B_INTERRUPTED)
-		;
+	status_t waitStatus;
+	do {
+		waitStatus = acquire_sem_etc(fDoneSem, 1, B_RELATIVE_TIMEOUT,
+			kRequestTimeout);
+	} while (waitStatus == B_INTERRUPTED);
+
+	// an unanswered request is a refusal
+	if (waitStatus != B_OK)
+		fResult = kMessageDisallow;
 
 	status_t result;
 	switch (fResult) {

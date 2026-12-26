@@ -32,6 +32,7 @@
 
 
 static const uint32 kMessageCancel = 'btcl';
+static const bigtime_t kRequestTimeout = 120000000;
 static const uint32 kMessageUnlock = 'btul';
 
 
@@ -218,8 +219,15 @@ KeyRequestWindow::RequestKey(const BString& keyringName, BMessage& keyMessage)
 	CenterOnScreen();
 	Show();
 
-	while (acquire_sem(fDoneSem) == B_INTERRUPTED)
-		;
+	status_t waitStatus;
+	do {
+		waitStatus = acquire_sem_etc(fDoneSem, 1, B_RELATIVE_TIMEOUT,
+			kRequestTimeout);
+	} while (waitStatus == B_INTERRUPTED);
+
+	// an unanswered request is cancelled
+	if (waitStatus != B_OK)
+		fResult = B_CANCELED;
 
 	status_t result = fResult;
 	if (result == B_OK)
