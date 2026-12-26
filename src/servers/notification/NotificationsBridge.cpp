@@ -87,7 +87,8 @@ IconFor(const char* icon, GVariant* hints)
 		const uint8* src = (const uint8*)g_variant_get_fixed_array(bytes,
 			&size, 1);
 		BBitmap* bitmap = NULL;
-		if (bits == 8 && channels >= 3 && w > 0 && h > 0
+		if (bits == 8 && channels >= 3 && channels <= 4 && w > 0 && h > 0
+			&& w <= 1024 && h <= 1024 && stride >= w * channels
 			&& size >= (gsize)stride * (h - 1) + (gsize)w * channels) {
 			bitmap = new BBitmap(BRect(0, 0, w - 1, h - 1), B_RGBA32);
 			if (bitmap->InitCheck() == B_OK) {
