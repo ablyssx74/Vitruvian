@@ -74,6 +74,7 @@ private:
 
 private:
 			BEntry				fEntry;
+			bool				fSaveAnswered;
 			AppInfo				fOriginalInfo;
 
 			BTextControl*		fSignatureControl;

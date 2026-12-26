@@ -35,6 +35,7 @@
 #endif
 
 const uint SCROLL_AREA_CHANGED = '&sac';
+const uint SCROLL_AREA_CONFIRMED = '&sck';
 const uint SCROLL_CONTROL_CHANGED = '&scc';
 const uint TAP_CONTROL_CHANGED = '&tcc';
 const uint DEFAULT_SETTINGS = '&dse';
@@ -59,6 +60,7 @@ public:
 	virtual void			MouseUp(BPoint point);
 	virtual void			MouseMoved(BPoint point, uint32 transit,
 								const BMessage* dragMessage);
+	virtual void			MessageReceived(BMessage* message);
 
 	virtual void			AttachedToWindow();
 	virtual void			GetPreferredSize(float* width, float* height);

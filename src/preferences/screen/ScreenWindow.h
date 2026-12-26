@@ -102,6 +102,7 @@ private:
 			ScreenSettings*	fSettings;
 			bool			fIsVesa;
 			bool			fBootWorkspaceApplied;
+			bool			fVesaWarningShown;
 
 			BBox*			fScreenBox;
 			BStringView*	fDeviceInfo;

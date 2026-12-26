@@ -47,6 +47,7 @@
 
 
 const uint32 kMsgSave = 'save';
+const uint32 kMsgSaveBeforeClose = 'sbcl';
 const uint32 kMsgSignatureChanged = 'sgch';
 const uint32 kMsgToggleAppFlags = 'tglf';
 const uint32 kMsgAppFlagsChanged = 'afch';
@@ -302,6 +303,7 @@ ApplicationTypeWindow::ApplicationTypeWindow(const BMessage& settings, const BEn
 	:
 	BWindow(_Frame(settings), B_TRANSLATE("Application type"), B_TITLED_WINDOW,
 		B_NOT_ZOOMABLE | B_ASYNCHRONOUS_CONTROLS | B_FRAME_EVENTS | B_AUTO_UPDATE_SIZE_LIMITS),
+	fSaveAnswered(false),
 	fChangedProperties(0)
 {
 	float padding = be_control_look->DefaultItemSpacing();
@@ -1048,6 +1050,20 @@ ApplicationTypeWindow::MessageReceived(BMessage* message)
 //			_CheckSaveMenuItem(...);
 			break;
 
+		case kMsgSaveBeforeClose:
+		{
+			int32 choice;
+			if (message->FindInt32("which", &choice) != B_OK || choice == 0)
+				break;
+
+			if (choice == 2)
+				_Save();
+
+			fSaveAnswered = true;
+			PostMessage(B_QUIT_REQUESTED);
+			break;
+		}
+
 		default:
 			BWindow::MessageReceived(message);
 	}
@@ -1057,7 +1073,7 @@ ApplicationTypeWindow::MessageReceived(BMessage* message)
 bool
 ApplicationTypeWindow::QuitRequested()
 {
-	if (_NeedsSaving(CHECK_ALL) != 0) {
+	if (!fSaveAnswered && _NeedsSaving(CHECK_ALL) != 0) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Save request"),
 			B_TRANSLATE("Save changes before closing?"),
 			B_TRANSLATE("Cancel"), B_TRANSLATE("Don't save"),
@@ -1066,17 +1082,9 @@ ApplicationTypeWindow::QuitRequested()
 		alert->SetShortcut(0, B_ESCAPE);
 		alert->SetShortcut(1, 'd');
 		alert->SetShortcut(2, 's');
-
-		int32 choice = alert->Go();
-		switch (choice) {
-			case 0:
-				return false;
-			case 1:
-				break;
-			case 2:
-				_Save();
-				break;
-		}
+		alert->Go(new BInvoker(new BMessage(kMsgSaveBeforeClose),
+			BMessenger(this)));
+		return false;
 	}
 
 	BMessage update(kMsgSettingsChanged);

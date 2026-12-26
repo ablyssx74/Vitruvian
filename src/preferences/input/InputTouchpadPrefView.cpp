@@ -92,6 +92,9 @@ TouchpadView::MouseDown(BPoint point)
 }
 
 
+static const float kSoftScrollLimit = 0.7;
+
+
 void
 TouchpadView::MouseUp(BPoint point)
 {
@@ -101,9 +104,6 @@ TouchpadView::MouseUp(BPoint point)
 	fXTracking = false;
 	fYTracking = false;
 
-	const float kSoftScrollLimit = 0.7;
-
-	int32 result = 0;
 	if (GetRightScrollRatio() > kSoftScrollLimit
 		|| GetBottomScrollRatio() > kSoftScrollLimit) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Please confirm"),
@@ -113,8 +113,27 @@ TouchpadView::MouseUp(BPoint point)
 			B_TRANSLATE("OK"), B_TRANSLATE("Cancel"), NULL, B_WIDTH_AS_USUAL,
 			B_WARNING_ALERT);
 		alert->SetShortcut(1, B_ESCAPE);
-		result = alert->Go();
+		alert->Go(new BInvoker(new BMessage(SCROLL_AREA_CONFIRMED),
+			BMessenger(this)));
+		return;
 	}
+
+	BMessage msg(SCROLL_AREA_CHANGED);
+	Invoke(&msg);
+}
+
+
+void
+TouchpadView::MessageReceived(BMessage* message)
+{
+	if (message->what != SCROLL_AREA_CONFIRMED) {
+		BView::MessageReceived(message);
+		return;
+	}
+
+	int32 result;
+	if (message->FindInt32("which", &result) != B_OK)
+		result = 1;
 
 	if (result == 0) {
 		BMessage msg(SCROLL_AREA_CHANGED);
