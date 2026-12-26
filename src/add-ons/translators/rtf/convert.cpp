@@ -7,10 +7,12 @@
 #include "convert.h"
 
 #include <algorithm>
+#include <new>
 #include <set>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 #include <Application.h>
 #include <ByteOrder.h>
@@ -727,9 +729,20 @@ status_t convert_styled_text_to_rtf(
 			return B_NO_TRANSLATOR;
 		}
 
-		uint8 unflattened[stylHeader.header.data_size];
-		source->Read(unflattened, stylHeader.header.data_size);
-		text_run_array *styles = BTextView::UnflattenRunArray(unflattened);
+		std::vector<uint8> unflattened;
+		try {
+			unflattened.resize(stylHeader.header.data_size);
+		} catch (const std::bad_alloc&) {
+			return B_NO_MEMORY;
+		}
+		ssize_t styleRead = source->Read(unflattened.data(),
+			unflattened.size());
+		if (styleRead < 0)
+			return styleRead;
+		text_run_array *styles = BTextView::UnflattenRunArray(
+			unflattened.data(), styleRead, NULL);
+		if (styles == NULL)
+			return B_NO_TRANSLATOR;
 
 		// RTF needs us to mention font and color names in advance so
 		// we collect them in sets

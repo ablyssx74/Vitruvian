@@ -394,6 +394,7 @@ BTranslationUtils::GetStyledText(BPositionIO* source, BTextView* intoView,
 	const char* text = (const char*)buffer + offset;
 		// point text pointer at the actual character data
 	bool hasStyles = false;
+	size_t styleSize = 0;
 
 	if (mallocIO.BufferLength() > offset + textHeader.header.data_size) {
 		// If the stream contains information beyond the text data
@@ -410,15 +411,18 @@ BTranslationUtils::GetStyledText(BPositionIO* source, BTextView* intoView,
 			swap_data(B_UINT32_TYPE, &styleHeader.apply_length, sizeof(uint32), B_SWAP_BENDIAN_TO_HOST);
 			if (styleHeader.header.magic == 'STYL') {
 				offset += styleHeader.header.header_size;
-				if (mallocIO.BufferLength() >= offset + styleHeader.header.data_size)
+				if (mallocIO.BufferLength() >= offset + styleHeader.header.data_size) {
 					hasStyles = true;
+					styleSize = styleHeader.header.data_size;
+				}
 			}
 		}
 	}
 
 	text_run_array *runArray = NULL;
 	if (hasStyles)
-		runArray = BTextView::UnflattenRunArray(buffer + offset);
+		runArray = BTextView::UnflattenRunArray(buffer + offset, styleSize,
+			NULL);
 
 	if (runArray != NULL) {
 		intoView->Insert(intoView->TextLength(),

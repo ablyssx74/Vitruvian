@@ -3125,6 +3125,15 @@ BTextView::UnflattenRunArray(const void* data, int32* _size)
 }
 
 
+/* static */
+text_run_array*
+BTextView::UnflattenRunArray(const void* data, size_t dataSize, int32* _size)
+{
+	CALLED();
+	return _UnflattenRunArrayBounded(data, dataSize, _size);
+}
+
+
 void
 BTextView::InsertText(const char* text, int32 length, int32 offset,
 	const text_run_array* runs)
