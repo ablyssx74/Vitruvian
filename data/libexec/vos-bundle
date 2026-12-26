@@ -213,8 +213,23 @@ fetch_deps() {   # $1 = absolute path of the .deb; prints the paths of the depen
 	_ar=$REG/.cache/archives; rm -rf "$REG/.cache"; mkdir -p "$_ar/partial"
 	_apt="-o Debug::NoLocking=1 -o Dir::State::status=$_st -o Dir::Cache::archives=$_ar -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache="
 	apt-get update -qq $_apt >/dev/null 2>&1 || log "warning: could not refresh the package lists (offline?); using the old ones"
-	# shellcheck disable=SC2086
-	apt-get install -y -q --no-install-recommends --download-only $_apt "$1" >"$REG/.apt.log" 2>&1 \
+	# A newer revision in the repository is no reason to fetch a library that is here already, and for a library that is
+	# a bundle it stopped the install. So apt is asked, with pins added to the system's apt preferences: first to keep
+	# everything at the installed version; if that cannot be met, to keep the bundles (the image's libraries may then be
+	# covered by newer ones); and only then without pins.
+	_pd=$REG/.cache/preferences.d; mkdir -p "$_pd"
+	cp /etc/apt/preferences.d/* "$_pd"/ 2>/dev/null || true
+	[ -f /etc/apt/preferences ] && cp /etc/apt/preferences "$_pd"/10-vos-system.pref
+	_pins() { awk 'BEGIN { RS = ""; FS = "\n" } { p = v = ""; for (i = 1; i <= NF; i++) { if ($i ~ /^Package: /) p = substr($i, 10); else if ($i ~ /^Version: /) v = substr($i, 10) }
+		if (p != "" && v != "") printf "Package: %s\nPin: version %s\nPin-Priority: 995\n\n", p, v }' "$@"; }
+	for _d in "$REG"/*/; do [ -f "${_d}info" ] && [ -s "${_d}control" ] && { _pins "${_d}control"; }; done > "$_pd"/00-vos-bundles.pref
+	_pins "$_base" > "$_pd"/01-vos-image.pref
+	_get() {
+		# shellcheck disable=SC2086
+		apt-get install -y -q --no-install-recommends --download-only $_apt \
+			-o Dir::Etc::preferences=/dev/null -o Dir::Etc::preferencesparts="$_pd" "$1" >"$REG/.apt.log" 2>&1
+	}
+	_get "$1" || { rm -f "$_pd"/01-vos-image.pref; _get "$1"; } || { rm -f "$_pd"/00-vos-bundles.pref; _get "$1"; } \
 		|| { grep -E '^E:|Depends:|Conflicts:|Breaks:|unmet|Unable' "$REG/.apt.log" | head -10 >&2; die "apt could not work out the dependencies of $(basename "$1") (nothing was changed)"; }
 	ls "$_ar"/*.deb 2>/dev/null || true
 }
@@ -376,8 +391,15 @@ if [ $usedeps = 1 ]; then
 	# apt can ask for a library that is already a bundle (it wants to "upgrade" it to the same version): skip it
 	# instead of failing on "already installed". A different version is a real conflict: say so, change nothing.
 	_need=
+	_imgst=/usr/share/vos/image-dpkg-status
 	for _dd in $deplist; do
 		_dn=$(dpkg-deb -f "$_dd" Package); _dv=$(dpkg-deb -f "$_dd" Version)
+		# apt can also fetch a package the image has at this very version (it sees a difference in the two records):
+		# the files are there already, a bundle of it would only cover them
+		if [ -f "$_imgst" ] && awk -v p="Package: $_dn" -v v="Version: $_dv" -v a="Architecture: $(dpkg-deb -f "$_dd" Architecture)" \
+			'BEGIN { RS = ""; FS = "\n"; f = 1 } { h = 0; for (i = 1; i <= NF; i++) if ($i == p || $i == v || $i == a) h++; if (h == 3) { f = 0; exit } } END { exit f }' "$_imgst"; then
+			continue
+		fi
 		if [ -f "$REG/$_dn/info" ]; then
 			_rv=$(sed -n 's/^version=//p' "$REG/$_dn/info")
 			[ "$_rv" = "$_dv" ] || die "$_dn $_rv is installed but $_dv is needed (vos-bundle remove $_dn first; nothing was changed)"
