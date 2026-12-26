@@ -15,6 +15,9 @@
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 
 static int
 _vos_Random(uint8_t* buffer, size_t length)
@@ -312,5 +315,51 @@ vos_TotpCode(const char* base32Secret, uint64_t timeStep, int digits,
 	snprintf(text, sizeof(text), "%0*u", digits, binary % modulus);
 	memcpy(_code, text, (size_t)digits + 1);
 	memset(secret, 0, sizeof(secret));
+	return 0;
+}
+
+
+int
+vos_Sha256File(const char* path, char* _hex)
+{
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+
+	EVP_MD_CTX* context = EVP_MD_CTX_new();
+	if (context == NULL || EVP_DigestInit_ex(context, EVP_sha256(), NULL) != 1) {
+		EVP_MD_CTX_free(context);
+		close(fd);
+		return -1;
+	}
+
+	uint8_t buffer[16384];
+	int result = 0;
+	while (1) {
+		ssize_t count = read(fd, buffer, sizeof(buffer));
+		if (count < 0) {
+			result = -1;
+			break;
+		}
+		if (count == 0)
+			break;
+		if (EVP_DigestUpdate(context, buffer, (size_t)count) != 1) {
+			result = -1;
+			break;
+		}
+	}
+	close(fd);
+
+	uint8_t digest[EVP_MAX_MD_SIZE];
+	unsigned int length = 0;
+	if (result == 0 && EVP_DigestFinal_ex(context, digest, &length) != 1)
+		result = -1;
+	EVP_MD_CTX_free(context);
+	if (result != 0)
+		return -1;
+
+	for (unsigned int i = 0; i < length; i++)
+		sprintf(_hex + i * 2, "%02x", digest[i]);
+	_hex[length * 2] = '\0';
 	return 0;
 }

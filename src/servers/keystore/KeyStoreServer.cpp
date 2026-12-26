@@ -12,6 +12,7 @@
 #include "KeyRequestWindow.h"
 #include "Keyring.h"
 #include "SecretServiceBridge.h"
+#include "VosCrypto.h"
 
 #include <KeyStoreDefs.h>
 
@@ -687,15 +688,28 @@ status_t
 KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const app_info& appInfo,
 	uint32 accessFlags)
 {
-	BMessage appMessage;
 	BPath path(&appInfo.ref);
-	status_t result = keyring.FindApplication(appInfo.signature,
-		path.Path(), appMessage);
+	return _ValidateAppAccess(keyring, appInfo.signature, path.Path(),
+		accessFlags);
+}
+
+
+status_t
+KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const char* signature,
+	const char* pathString, uint32 accessFlags)
+{
+	BMessage appMessage;
+	status_t result = keyring.FindApplication(signature, pathString,
+		appMessage);
 	if (result != B_OK && result != B_ENTRY_NOT_FOUND)
 		return result;
 
-	// TODO: Implement running image checksum mechanism.
-	BString checksum = path.Path();
+	// Entries written before the digest existed hold the path here and
+	// compare as updated, which prompts once.
+	char digest[65];
+	if (vos_Sha256File(pathString, digest) != 0)
+		return B_NOT_ALLOWED;
+	BString checksum = digest;
 
 	bool appIsNew = false;
 	bool appWasUpdated = false;
@@ -718,18 +732,18 @@ KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const app_info& appInfo,
 
 	const char* accessString = _AccessStringFor(accessFlags);
 	bool allowAlways = false;
-	result = _RequestAppAccess(keyring.Name(), appInfo.signature, path.Path(),
+	result = _RequestAppAccess(keyring.Name(), signature, pathString,
 		accessString, appIsNew, appWasUpdated, accessFlags, allowAlways);
 	if (result != B_OK || !allowAlways)
 		return result;
 
 	appMessage.MakeEmpty();
-	appMessage.AddString("path", path.Path());
+	appMessage.AddString("path", pathString);
 	appMessage.AddUInt32("flags", appFlags | accessFlags);
 	appMessage.AddString("checksum", checksum);
 
-	keyring.RemoveApplication(appInfo.signature, path.Path());
-	if (keyring.AddApplication(appInfo.signature, appMessage) == B_OK)
+	keyring.RemoveApplication(signature, pathString);
+	if (keyring.AddApplication(signature, appMessage) == B_OK)
 		_WriteKeyStoreDatabase();
 
 	return B_OK;

@@ -47,6 +47,11 @@ vos_TotpCode(const char* base32Secret, uint64_t timeStep, int digits,
 	char* _code /* digits+1 */);
 
 
+/* Lowercase hex SHA-256 of a file's contents; _hex needs 65 bytes. */
+int
+vos_Sha256File(const char* path, char* _hex);
+
+
 #ifdef __cplusplus
 }
 #endif

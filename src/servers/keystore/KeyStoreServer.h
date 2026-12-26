@@ -38,6 +38,9 @@ private:
 		status_t					_ValidateAppAccess(Keyring& keyring,
 										const app_info& appInfo,
 										uint32 accessFlags);
+		status_t					_ValidateAppAccess(Keyring& keyring,
+										const char* signature,
+										const char* path, uint32 accessFlags);
 		status_t					_RequestAppAccess(
 										const BString& keyringName,
 										const char* signature,
