@@ -476,6 +476,16 @@ LinkReceiver::Read(void *data, ssize_t passedSize)
 		}
 
 		if (fReadError >= B_OK && areaAddress != NULL) {
+			area_info checkInfo;
+			if (get_area_info(clonedArea >= B_OK ? clonedArea : sourceArea,
+					&checkInfo) != B_OK || checkInfo.size < (size_t)passedSize) {
+				fReadError = B_BAD_DATA;
+				if (clonedArea >= B_OK)
+					delete_area(clonedArea);
+				delete_area(sourceArea);
+				fRecvPosition += size;
+				return fReadError;
+			}
 			memcpy(data, areaAddress, passedSize);
 			delete_area(sourceArea);
 			if (clonedArea >= B_OK)

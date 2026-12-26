@@ -645,8 +645,14 @@ MessageAdapter::_UnflattenR5Message(uint32 format, BMessage *into,
 		reader(nameBuffer, nameLength);
 		nameBuffer[nameLength] = '\0';
 
+		if (itemCount <= 0 || itemCount > dataSize)
+			return B_BAD_DATA;
+
 		uint8 *buffer = (uint8 *)malloc(dataSize);
+		if (buffer == NULL)
+			return B_NO_MEMORY;
 		uint8 *pointer = buffer;
+		uint8 *bufferEnd = buffer + dataSize;
 		reader(buffer, dataSize);
 
 		status_t result = B_OK;
@@ -657,8 +663,17 @@ MessageAdapter::_UnflattenR5Message(uint32 format, BMessage *into,
 		if (format == MESSAGE_FORMAT_R5) {
 			for (int32 i = 0; i < itemCount; i++) {
 				if (!fixedSize) {
+					if (bufferEnd - pointer < (ssize_t)sizeof(int32)) {
+						free(buffer);
+						return B_BAD_DATA;
+					}
 					itemSize = *(int32 *)pointer;
 					pointer += sizeof(int32);
+				}
+
+				if (itemSize < 0 || itemSize > bufferEnd - pointer) {
+					free(buffer);
+					return B_BAD_DATA;
 				}
 
 				result = into->AddData(nameBuffer, type, pointer, itemSize,
@@ -679,8 +694,17 @@ MessageAdapter::_UnflattenR5Message(uint32 format, BMessage *into,
 		} else {
 			for (int32 i = 0; i < itemCount; i++) {
 				if (!fixedSize) {
+					if (bufferEnd - pointer < (ssize_t)sizeof(int32)) {
+						free(buffer);
+						return B_BAD_DATA;
+					}
 					itemSize = __swap_int32(*(int32 *)pointer);
 					pointer += sizeof(int32);
+				}
+
+				if (itemSize < 0 || itemSize > bufferEnd - pointer) {
+					free(buffer);
+					return B_BAD_DATA;
 				}
 
 				swap_data(type, pointer, itemSize, B_SWAP_ALWAYS);
@@ -771,8 +795,12 @@ MessageAdapter::_UnflattenDanoMessage(uint32 format, BMessage *into,
 					+ field->name_length + 1;
 				dataOffset = pad_to_8(dataOffset);
 
-				if (offset + dataOffset + field->item_size > size)
-					return B_BAD_DATA;
+				if (fieldSize < (ssize_t)sizeof(dano_single_item)
+					|| dataOffset > fieldSize || field->item_size < 0
+					|| field->item_size > fieldSize - dataOffset) {
+					free(fieldBuffer);
+					throw (status_t)B_BAD_DATA;
+				}
 
 				// support for fixed size is not possible with a single item
 				bool fixedSize = false;
@@ -811,11 +839,20 @@ MessageAdapter::_UnflattenDanoMessage(uint32 format, BMessage *into,
 				int32 dataOffset = sizeof(dano_fixed_size_array)
 					+ field->name_length + 1;
 				dataOffset = pad_to_8(dataOffset);
+				if (fieldSize < (ssize_t)sizeof(dano_fixed_size_array)
+					|| dataOffset + 8 > fieldSize) {
+					free(fieldBuffer);
+					throw (status_t)B_BAD_DATA;
+				}
 				int32 count = *(int32 *)(fieldBuffer + dataOffset);
 				dataOffset += 8; /* count and padding */
 
-				if (offset + dataOffset + count * field->size_per_item > size)
-					return B_BAD_DATA;
+				if (count < 0 || field->size_per_item < 0
+					|| (count > 0 && field->size_per_item
+						> (fieldSize - dataOffset) / count)) {
+					free(fieldBuffer);
+					throw (status_t)B_BAD_DATA;
+				}
 
 				status_t result = B_OK;
 				for (int32 i = 0; i < count; i++) {
@@ -840,10 +877,24 @@ MessageAdapter::_UnflattenDanoMessage(uint32 format, BMessage *into,
 				int32 dataOffset = sizeof(dano_variable_size_array)
 					+ field->name_length + 1;
 				dataOffset = pad_to_8(dataOffset);
+				if (fieldSize < (ssize_t)sizeof(dano_variable_size_array)
+					|| dataOffset + (ssize_t)(sizeof(int32) + sizeof(ssize_t))
+						> fieldSize) {
+					free(fieldBuffer);
+					throw (status_t)B_BAD_DATA;
+				}
 				int32 count = *(int32 *)(fieldBuffer + dataOffset);
 				dataOffset += sizeof(int32);
 				ssize_t totalSize = *(ssize_t *)(fieldBuffer + dataOffset);
 				dataOffset += sizeof(ssize_t);
+
+				if (count < 0 || totalSize < 0
+					|| totalSize > fieldSize - dataOffset
+					|| count > (fieldSize - dataOffset - totalSize)
+						/ (ssize_t)sizeof(int32)) {
+					free(fieldBuffer);
+					throw (status_t)B_BAD_DATA;
+				}
 
 				int32 *endPoints = (int32 *)(fieldBuffer + dataOffset
 					+ totalSize);
@@ -851,6 +902,11 @@ MessageAdapter::_UnflattenDanoMessage(uint32 format, BMessage *into,
 				status_t result = B_OK;
 				for (int32 i = 0; i < count; i++) {
 					int32 itemOffset = (i > 0 ? pad_to_8(endPoints[i - 1]) : 0);
+					if (itemOffset < 0 || endPoints[i] < itemOffset
+						|| endPoints[i] > totalSize) {
+						free(fieldBuffer);
+						throw (status_t)B_BAD_DATA;
+					}
 
 					result = into->AddData(field->name, field->type,
 						fieldBuffer + dataOffset + itemOffset,

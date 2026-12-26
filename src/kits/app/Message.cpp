@@ -1620,8 +1620,10 @@ BMessage::_Reference()
 	fHeader->flags &= ~MESSAGE_FLAG_PASS_BY_AREA;
 
 	/* if there is no data at all we don't need the area */
-	if (fHeader->field_count == 0 && fHeader->data_size == 0)
+	if (fHeader->field_count == 0 && fHeader->data_size == 0) {
+		fHeader->message_area = -1;
 		return B_OK;
+	}
 
 	area_info areaInfo;
 	status_t result = get_area_info(fHeader->message_area, &areaInfo);
@@ -1642,10 +1644,21 @@ BMessage::_Reference()
 			B_READ_AREA, fHeader->message_area);
 		if (clone < 0)
 			return clone;
+		area_info cloneInfo;
+		if (get_area_info(clone, &cloneInfo) != B_OK) {
+			delete_area(clone);
+			return B_BAD_DATA;
+		}
 		delete_area(fHeader->message_area);
 		fHeader->message_area = clone;
 		address = (uint8*)mapped;
+		areaInfo.size = cloneInfo.size;
 	}
+
+	size_t needed = (size_t)fHeader->field_count * sizeof(field_header)
+		+ fHeader->data_size;
+	if (areaInfo.size < needed)
+		return B_BAD_DATA;
 
 	fFields = (field_header*)address;
 	fData = address + fHeader->field_count * sizeof(field_header);
@@ -1810,7 +1823,9 @@ BMessage::Unflatten(BDataIO* stream)
 		return B_BAD_VALUE;
 
 	uint32 format = 0;
-	stream->Read(&format, sizeof(uint32));
+	ssize_t formatRead = stream->Read(&format, sizeof(uint32));
+	if (formatRead != (ssize_t)sizeof(uint32))
+		return formatRead < 0 ? formatRead : B_BAD_VALUE;
 	if (format != MESSAGE_FORMAT_HAIKU)
 		return BPrivate::MessageAdapter::Unflatten(format, this, stream);
 
@@ -1861,8 +1876,12 @@ BMessage::Unflatten(BDataIO* stream)
 			}
 
 			result = stream->Read(fFields, (size_t)fieldsSize);
-			if (result != (ssize_t)fieldsSize)
+			if (result != (ssize_t)fieldsSize) {
+				free(fFields);
+				fFields = NULL;
+				_InitHeader();
 				return result < 0 ? result : B_BAD_VALUE;
+			}
 		}
 
 		if (fHeader->data_size > 0) {
