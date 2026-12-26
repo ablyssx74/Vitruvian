@@ -34,7 +34,7 @@ static const char* kMasterKeyringName = "Master";
 
 static const gchar kServiceXml[] =
 	"<node>"
-	"  <interface name='org.freedesktop.secrets.Service'>"
+	"  <interface name='org.freedesktop.Secret.Service'>"
 	"    <method name='OpenSession'>"
 	"      <arg name='algorithm' type='s' direction='in'/>"
 	"      <arg name='input' type='v' direction='in'/>"
@@ -66,7 +66,7 @@ static const gchar kServiceXml[] =
 	"    </method>"
 	"    <property name='Collections' type='ao' access='read'/>"
 	"  </interface>"
-	"  <interface name='org.freedesktop.secrets.Collection'>"
+	"  <interface name='org.freedesktop.Secret.Collection'>"
 	"    <method name='SearchItems'>"
 	"      <arg name='attributes' type='a{ss}' direction='in'/>"
 	"      <arg name='unlocked' type='ao' direction='out'/>"
@@ -257,7 +257,7 @@ SecretServiceBridge::Impl::HandleGetProperty(const gchar* sender,
 		return NULL;
 	}
 
-	if (strcmp(interfaceName, "org.freedesktop.secrets.Service") == 0
+	if (strcmp(interfaceName, "org.freedesktop.Secret.Service") == 0
 		&& strcmp(propertyName, "Collections") == 0) {
 		GVariantBuilder builder;
 		g_variant_builder_init(&builder, G_VARIANT_TYPE("ao"));
@@ -276,7 +276,7 @@ SecretServiceBridge::Impl::HandleGetProperty(const gchar* sender,
 	if (!_KeyringForPath(objectPath, keyring, &isCollection) || !isCollection)
 		return NULL;
 
-	if (strcmp(interfaceName, "org.freedesktop.secrets.Collection") != 0)
+	if (strcmp(interfaceName, "org.freedesktop.Secret.Collection") != 0)
 		return NULL;
 
 	if (strcmp(propertyName, "Items") == 0) {
