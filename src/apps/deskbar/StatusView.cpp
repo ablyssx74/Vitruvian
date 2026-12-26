@@ -428,13 +428,12 @@ TReplicantTray::MouseDown(BPoint where)
 void
 TReplicantTray::ShowReplicantMenu(BPoint point)
 {
-	BPopUpMenu* menu = new BPopUpMenu("", false, false);
-
 	// If clock is visible show the extended menu, otherwise show "Show clock"
 
 	if (!fTime->IsHidden(fTime))
 		fTime->ShowTimeOptions(ConvertToScreen(point));
 	else {
+		BPopUpMenu* menu = new BPopUpMenu("", false, false);
 		BMenuItem* item = new BMenuItem(B_TRANSLATE("Show clock"),
 			new BMessage(kShowHideTime));
 		menu->AddItem(item);
