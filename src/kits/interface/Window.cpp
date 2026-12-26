@@ -22,9 +22,11 @@
 #include <AppServerLink.h>
 #include <ApplicationPrivate.h>
 #include <Autolock.h>
+#include <StackOrHeapArray.h>
 #include <Bitmap.h>
 #include <Button.h>
 #include <Debug.h>
+#include <DataIO.h>
 #include <Deskbar.h>
 #include <DirectMessageTarget.h>
 #include <FindDirectory.h>
@@ -473,7 +475,8 @@ BWindow::~BWindow()
 
 	Lock();
 
-	fTopView->RemoveSelf();
+	if (fTopView != NULL)
+		fTopView->RemoveSelf();
 	delete fTopView;
 
 	// remove all remaining shortcuts
@@ -489,6 +492,9 @@ BWindow::~BWindow()
 
 	// disable pulsing
 	SetPulseRate(0);
+
+	if (fLink == NULL)
+		return;
 
 	// tell app_server about our demise
 	fLink->StartMessage(AS_DELETE_WINDOW);
@@ -1588,8 +1594,15 @@ BWindow::SetDecoratorSettings(const BMessage& settings)
 	// it to the app_server to apply the settings to the
 	// decorator
 
-	int32 size = settings.FlattenedSize();
-	char buffer[size];
+	ssize_t flattened = settings.FlattenedSize();
+	if (flattened <= 0 || flattened > 65536)
+		return B_BAD_VALUE;
+
+	int32 size = flattened;
+	BStackOrHeapArray<char, 512> buffer(size);
+	if (!buffer.IsValid())
+		return B_NO_MEMORY;
+
 	status_t status = settings.Flatten(buffer, size);
 	if (status != B_OK)
 		return status;
@@ -1635,11 +1648,17 @@ BWindow::GetDecoratorSettings(BMessage* settings) const
 	if (status == B_OK) {
 		int32 size;
 		status = fLink->Read<int32>(&size);
+		if (status == B_OK && (size <= 0 || size > 65536))
+			status = B_BAD_DATA;
 		if (status == B_OK) {
-			char buffer[size];
-			status = fLink->Read(buffer, size);
+			BStackOrHeapArray<char, 512> buffer(size);
+			if (!buffer.IsValid())
+				status = B_NO_MEMORY;
+			else
+				status = fLink->Read(buffer, size);
 			if (status == B_OK) {
-				status = settings->Unflatten(buffer);
+				BMemoryIO stream(buffer, size);
+				status = settings->Unflatten(&stream);
 			}
 		}
 	}
@@ -2887,6 +2906,15 @@ BWindow::_InitData(BRect frame, const char* title, window_look look,
 	window_feel feel, uint32 flags,	uint32 workspace, int32 bitmapToken)
 {
 	STRACE(("BWindow::InitData()\n"));
+
+	fTitle = NULL;
+	fFocus = NULL;
+	fTopView = NULL;
+	fShortcuts = NULL;
+	fMenuSem = -1;
+	fLink = NULL;
+	fPulseRate = 0;
+	fPulseRunner = NULL;
 
 	if (be_app == NULL) {
 		debugger("You need a valid BApplication object before interacting with "

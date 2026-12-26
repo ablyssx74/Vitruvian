@@ -1731,13 +1731,18 @@ get_application_order(int32 workspace, team_id** _applications,
 		return code;
 
 	int32 count;
-	link.Read<int32>(&count);
+	if (link.Read<int32>(&count) != B_OK || count < 0 || count > 65536)
+		return B_BAD_DATA;
 
 	*_applications = (team_id*)malloc(count * sizeof(team_id));
 	if (*_applications == NULL)
 		return B_NO_MEMORY;
 
-	link.Read(*_applications, count * sizeof(team_id));
+	if (link.Read(*_applications, count * sizeof(team_id)) < B_OK) {
+		free(*_applications);
+		*_applications = NULL;
+		return B_BAD_DATA;
+	}
 	*_count = count;
 	return B_OK;
 }
@@ -1759,13 +1764,18 @@ get_window_order(int32 workspace, int32** _tokens, int32* _count)
 		return code;
 
 	int32 count;
-	link.Read<int32>(&count);
+	if (link.Read<int32>(&count) != B_OK || count < 0 || count > 65536)
+		return B_BAD_DATA;
 
 	*_tokens = (int32*)malloc(count * sizeof(int32));
 	if (*_tokens == NULL)
 		return B_NO_MEMORY;
 
-	link.Read(*_tokens, count * sizeof(int32));
+	if (link.Read(*_tokens, count * sizeof(int32)) < B_OK) {
+		free(*_tokens);
+		*_tokens = NULL;
+		return B_BAD_DATA;
+	}
 	*_count = count;
 	return B_OK;
 }
@@ -1806,13 +1816,18 @@ get_window_info(int32 serverToken)
 		return NULL;
 
 	int32 size;
-	link.Read<int32>(&size);
+	if (link.Read<int32>(&size) != B_OK
+		|| size < (int32)sizeof(client_window_info) || size > 65536)
+		return NULL;
 
 	client_window_info* info = (client_window_info*)malloc(size);
 	if (info == NULL)
 		return NULL;
 
-	link.Read(info, size);
+	if (link.Read(info, size) < B_OK) {
+		free(info);
+		return NULL;
+	}
 	return info;
 }
 
@@ -1830,13 +1845,17 @@ get_token_list(team_id team, int32* _count)
 		return NULL;
 
 	int32 count;
-	link.Read<int32>(&count);
+	if (link.Read<int32>(&count) != B_OK || count < 0 || count > 65536)
+		return NULL;
 
 	int32* tokens = (int32*)malloc(count * sizeof(int32));
 	if (tokens == NULL)
 		return NULL;
 
-	link.Read(tokens, count * sizeof(int32));
+	if (link.Read(tokens, count * sizeof(int32)) < B_OK) {
+		free(tokens);
+		return NULL;
+	}
 	*_count = count;
 	return tokens;
 }

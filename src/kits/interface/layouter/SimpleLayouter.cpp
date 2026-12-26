@@ -168,6 +168,9 @@ SimpleLayouter::SetWeight(int32 element, float weight)
 		return;
 	}
 
+	if (!isfinite(weight) || weight < 0)
+		return;
+
 	fElements[element].weight = weight;
 }
 

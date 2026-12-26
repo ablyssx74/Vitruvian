@@ -628,19 +628,29 @@ _BPictureExtent_::Unflatten(BDataIO* stream)
 	if (size < 0 || size > kMaxPictureSize)
 		return B_BAD_DATA;
 
-	status_t status = B_OK;
-	if (Size() != size)
-		status = SetSize(size);
-
+	status_t status = SetSize(0);
 	if (status < B_OK)
 		return status;
 
-	bytesRead = stream->Read(fNewData, size);
-	if (bytesRead < B_OK)
-		return bytesRead;
+	const int32 kChunkSize = 64 * 1024;
+	int32 received = 0;
+	while (received < size) {
+		int32 chunk = size - received;
+		if (chunk > kChunkSize)
+			chunk = kChunkSize;
 
-	if (bytesRead != (ssize_t)size)
-		return B_IO_ERROR;
+		status = SetSize(received + chunk);
+		if (status < B_OK)
+			return status;
+
+		bytesRead = stream->Read(
+			(uint8*)const_cast<void*>(Data()) + received, chunk);
+		if (bytesRead < B_OK || bytesRead != (ssize_t)chunk) {
+			SetSize(0);
+			return bytesRead < B_OK ? bytesRead : B_IO_ERROR;
+		}
+		received += chunk;
+	}
 
 	return B_OK;
 }
