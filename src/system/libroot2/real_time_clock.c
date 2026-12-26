@@ -5,18 +5,20 @@
 
 #include <Debug.h>
 
+#include <errno.h>
 #include <time.h>
 #include <stdint.h>
 
 
-void
+status_t
 set_real_time_clock(uint64_t currentTime)
 {
 	struct timespec ts;
 	ts.tv_sec = (time_t)currentTime;
 	ts.tv_nsec = 0;
 	if (clock_settime(CLOCK_REALTIME, &ts) != 0)
-		debugger("set_real_time_clock: can't set clock");
+		return errno == EPERM || errno == EACCES ? B_NOT_ALLOWED : B_ERROR;
+	return B_OK;
 }
 
 
