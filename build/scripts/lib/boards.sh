@@ -1,6 +1,6 @@
 #!/bin/sh
 
-BOARD_TYPES="efi-generic raspberry rpi-arm32 rockchip rockpro64 pinebook-pro firefly-rk3399 nanopc-t4 nanopi-neo4 roc-pc rock-4se puma-rk3399 rock-4c-plus rk3399-evb allwinner allwinner-h3 allwinner-olinuxino allwinner-olinuxino-emmc allwinner-pine64-lts allwinner-pinebook allwinner-pinephone allwinner-pinetab allwinner-sopine allwinner-teres allwinner-nanopi-neo2 allwinner-nanopi-neo-plus2 allwinner-orangepi-zero-plus2 allwinner-orangepi-one-plus beagle beagleboneai64 beaglebone nxp amlogic qcom mvebu visionfive2 licheerv sifive-unmatched"
+BOARD_TYPES="efi-generic raspberry rockchip rockpro64 pinebook-pro firefly-rk3399 nanopc-t4 nanopi-neo4 roc-pc rock-4se puma-rk3399 rock-4c-plus rk3399-evb allwinner allwinner-olinuxino allwinner-olinuxino-emmc allwinner-pine64-lts allwinner-pinebook allwinner-pinephone allwinner-pinetab allwinner-sopine allwinner-teres allwinner-nanopi-neo2 allwinner-nanopi-neo-plus2 allwinner-orangepi-zero-plus2 allwinner-orangepi-one-plus beagle beagleboneai64 nxp amlogic qcom mvebu visionfive2 licheerv sifive-unmatched"
 
 board_is_type() {
     case " $BOARD_TYPES " in
@@ -63,21 +63,6 @@ board_config() {
                 # Every broadcom/*.dtb of linux-image-arm64 (trixie 6.12.113:
                 # 9 files); bcm2837-rpi-2-b arrives with Debian 14 only.
                 dtb_files)      printf 'broadcom/bcm2837-rpi-3-b.dtb broadcom/bcm2837-rpi-3-b-plus.dtb broadcom/bcm2837-rpi-3-a-plus.dtb broadcom/bcm2837-rpi-cm3-io3.dtb broadcom/bcm2837-rpi-zero-2-w.dtb broadcom/bcm2711-rpi-4-b.dtb broadcom/bcm2711-rpi-400.dtb broadcom/bcm2711-rpi-cm4-io.dtb broadcom/bcm2712-rpi-5-b.dtb' ;;
-            esac
-            ;;
-        rpi-arm32)
-            case "$_field" in
-                arch)           printf 'arm32' ;;
-                creator)        printf 'raspberry' ;;
-                packages)       printf 'linux-image-armmp linux-headers-armmp raspi-firmware dosfstools rsync firmware-brcm80211 bluez-firmware' ;;
-                label)          printf 'Raspberry Pi 1/2/Zero' ;;
-                partition_fmt)  printf 'dos' ;;
-                boot_style)     printf 'rpi-firmware' ;;
-                boot_size_mb)   printf '512' ;;
-                root_fs)        printf 'ext4' ;;
-                bootloader)     printf 'rpi-bootloader' ;;
-                extra_pkgs)     printf 'raspberrypi-bootloader libraspberrypi-bin' ;;
-                dtb_files)      printf 'broadcom/bcm2708-rpi-zero.dtb broadcom/bcm2709-rpi-2-b.dtb broadcom/bcm2710-rpi-3-b.dtb' ;;
             esac
             ;;
         rockchip)
@@ -374,7 +359,7 @@ board_config() {
                 # (pine64_plus) boots; H6/H616 need variants not flashed.
                 label)          printf 'Allwinner (A64 Pine64)' ;;
                 # The SPL goes at sector 16, inside a GPT entry array; MBR
-                # has nothing there (as on allwinner-h3).
+                # has nothing there.
                 partition_fmt)  printf 'dos' ;;
                 boot_style)     printf 'spl-uboot' ;;
                 boot_size_mb)   printf '512' ;;
@@ -395,26 +380,6 @@ board_config() {
                 console)        printf 'ttyS0,115200' ;;
                 # pine64_plus U-Boot asks for the -plus DTB by name; ship both.
                 dtb_files)      printf 'allwinner/sun50i-a64-pine64.dtb allwinner/sun50i-a64-pine64-plus.dtb' ;;
-            esac
-            ;;
-        allwinner-h3)
-            case "$_field" in
-                arch)           printf 'arm32' ;;
-                creator)        printf 'uboot' ;;
-                packages)       printf 'linux-image-armmp u-boot-sunxi dosfstools rsync' ;;
-                label)          printf 'Allwinner H2+/H3 (Orange Pi Zero/R1/One/PC)' ;;
-                partition_fmt)  printf 'dos' ;;
-                boot_style)     printf 'spl-uboot' ;;
-                boot_size_mb)   printf '512' ;;
-                root_fs)        printf 'ext4' ;;
-                bootloader)     printf 'u-boot' ;;
-                # sunxi loads one combined blob at 8KiB; no separate stage.
-                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
-                uboot_blob)     printf '' ;;
-                spl_offset_sectors) printf '16' ;;
-                uboot_offset_sectors) printf '0' ;;
-                extra_pkgs)     printf 'u-boot-sunxi' ;;
-                dtb_files)      printf 'sun8i-h2-plus-orangepi-zero.dtb sun8i-h3-orangepi-one.dtb sun8i-h3-orangepi-pc.dtb' ;;
             esac
             ;;
         allwinner-olinuxino)
@@ -741,6 +706,10 @@ board_config() {
                 dtb_files)      printf 'allwinner/sun50i-h6-orangepi-one-plus.dtb' ;;
             esac
             ;;
+        # Debian ships no U-Boot or TI boot firmware for the AM62x k3 chain
+        # (tiboot3.bin, tispl.bin), so BeaglePlay boots through the U-Boot
+        # already on its eMMC and the image flashes nothing, as on the
+        # BeagleBone AI-64 below.
         beagle)
             case "$_field" in
                 arch)           printf 'arm64' ;;
@@ -749,44 +718,28 @@ board_config() {
                 # makes wl18xx.ko request ti-connectivity/wl18xx-fw-4.bin
                 # (modinfo -F); dpkg-deb -c firmware-ti-connectivity_20250410-2
                 # ships it.
-                packages)       printf 'linux-image-arm64 u-boot-sitara-binaries dosfstools rsync firmware-ti-connectivity' ;;
-                label)          printf 'BeaglePlay (AM62x)' ;;
+                packages)       printf 'linux-image-arm64 dosfstools rsync firmware-ti-connectivity' ;;
+                label)          printf 'BeaglePlay (AM62x, own firmware)' ;;
                 partition_fmt)  printf 'gpt' ;;
-                boot_style)     printf 'spl-uboot' ;;
+                boot_style)     printf 'extlinux' ;;
                 boot_size_mb)   printf '512' ;;
                 root_fs)        printf 'ext4' ;;
-                bootloader)     printf 'u-boot' ;;
-                # POSIX case executes the FIRST matching arm only; a second
-                # uboot_variant assignment is dead code. Keep one value.
-                # u-boot-sitara-binaries splits the k3 chain across two
-                # variants: am62x_evm_r5 and am62x_evm_a53.
-                uboot_variant)  printf 'am62x_evm_r5 am62x_evm_a53' ;;
-                spl_offset_sectors) printf '1' ;;
-                uboot_offset_sectors) printf '65536' ;;
-                spl_blob)       printf 'tiboot3.bin' ;;
-                uboot_blob)     printf 'u-boot.img' ;;
-                extra_pkgs)     printf 'u-boot-sitara-binaries' ;;
+                bootloader)     printf 'own-firmware' ;;
+                uboot_variant)  printf '' ;;
+                spl_blob)       printf '' ;;
+                uboot_blob)     printf '' ;;
+                extra_pkgs)     printf '' ;;
                 # DTB console is serial2; eMMC is mmc0, so the SD image's root
                 # is mmcblk1p2.
                 console)        printf 'ttyS2,115200' ;;
                 rootdev)        printf '/dev/mmcblk1p2' ;;
-                # Debian renamed the file: trixie ships ti/k3-am625-beagleplay.dtb
-                # (flat ti/, no ti/k3/ subdir); the old path silently left the
-                # image without its DTB.
+                # trixie ships ti/k3-am625-beagleplay.dtb (flat ti/, no ti/k3/
+                # subdir).
                 boot_dtb)       printf 'ti/k3-am625-beagleplay.dtb' ;;
-                # AM62x SD BootROM FS mode loads tiboot3/tispl/u-boot.img
-                # as files on the boot partition, not raw sectors. Debian's
-                # u-boot-sitara-binaries ships u-boot-spl.bin + u-boot.img
-                # (dpkg-deb -c), never tiboot3.bin/tispl.bin, so the build
-                # needs the k3 chain in firmware/beagle/ (image.sh dies else).
-                uboot_fat_files) printf '1' ;;
                 # The two camera overlays ship next to the DTB for a manual
                 # fdtoverlays: extlinux.conf has no overlay directive, so the
                 # image cannot apply them itself.
                 dtb_files)      printf 'ti/k3-am625-beagleplay.dtb ti/k3-am625-beagleplay-csi2-ov5640.dtbo ti/k3-am625-beagleplay-csi2-tevi-ov5640.dtbo' ;;
-                # Whole ti/ dir (46 DTBs +31 overlays, 3.2 MB): the boot
-                # partition then carries every k3 DTB and overlay, not just
-                # the Play's list; boot_dtb still pins this board's DTB.
                 dtb_all)        printf 'ti' ;;
             esac
             ;;
@@ -820,23 +773,6 @@ board_config() {
                 boot_dtb)       printf 'ti/k3-j721e-beagleboneai64.dtb' ;;
                 dtb_all)        printf 'ti' ;;
                 dtb_files)      printf 'ti/k3-j721e-beagleboneai64.dtb' ;;
-            esac
-            ;;
-        beaglebone)
-            case "$_field" in
-                arch)           printf 'arm32' ;;
-                creator)        printf 'uboot' ;;
-                packages)       printf 'linux-image-armmp u-boot-beaglebone dosfstools rsync' ;;
-                label)          printf 'BeagleBone Black' ;;
-                partition_fmt)  printf 'dos' ;;
-                boot_style)     printf 'spl-uboot' ;;
-                boot_size_mb)   printf '512' ;;
-                root_fs)        printf 'ext4' ;;
-                bootloader)     printf 'u-boot' ;;
-                spl_offset_sectors) printf '1' ;;
-                uboot_offset_sectors) printf '65536' ;;
-                extra_pkgs)     printf 'u-boot-beaglebone' ;;
-                dtb_files)      printf 'am335x-boneblack.dtb am335x-bonegreen.dtb' ;;
             esac
             ;;
         nxp)

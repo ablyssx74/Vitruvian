@@ -220,21 +220,6 @@ run_qemu() {
                 -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
                 -device virtio-net-pci,netdev=mynet
             ;;
-        rpi-arm32)
-            _raw="$_basedir/output/vitruvian-rpi-arm32.raw"
-            [ -f "$_raw" ] || die "RPi arm32 image not found: $_raw"
-
-            log_step "Booting Raspberry Pi arm32 image in QEMU..."
-            require_cmd qemu-system-arm "qemu-system-arm"
-            qemu-system-arm \
-                -m 1024 -smp "${VOS_QEMU_SMP:-1}" \
-                -machine raspi2b \
-                -cpu cortex-a7 \
-                -drive file="$_raw",format=raw,if=sd \
-                -serial stdio \
-                -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
-                -device virtio-net-pci,netdev=mynet
-            ;;
         *)
             # Board image: the table in boards.sh decides the architecture,
             # and with it which generic virt machine can take the raw image.
