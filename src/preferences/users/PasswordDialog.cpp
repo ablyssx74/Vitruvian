@@ -74,7 +74,8 @@ PasswordDialog::PasswordDialog(const char* user)
 	:
 	BWindow(BRect(0, 0, 380, 200), B_TRANSLATE("Change password"),
 		B_MODAL_WINDOW_LOOK, B_MODAL_APP_WINDOW_FEEL,
-		B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE),
+		B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS | B_NOT_ZOOMABLE),
 	fUser(user)
 {
 	fOldPassword = new BTextControl("old", B_TRANSLATE("Current password:"), "", NULL);

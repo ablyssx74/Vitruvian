@@ -119,7 +119,8 @@ AddShareDialog::AddShareDialog(BWindow* parent, const VosNetworkShareSpec* fill)
 	:
 	BWindow(BRect(80, 80, 180, 180), B_TRANSLATE("Add network share"),
 		B_MODAL_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE
-			| B_AUTO_UPDATE_SIZE_LIMITS),
+			| B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS),
 	fParent(parent),
 	fAccepting(false)
 {

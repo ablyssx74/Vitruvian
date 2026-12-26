@@ -223,7 +223,8 @@ CameraSectionView::_BuildInterface()
 	fControlsBox->SetExplicitMaxSize(BSize(sidebar, B_SIZE_UNSET));
 	// Small floor so the section fits the Media window.
 	fPreview->SetExplicitMinSize(
-		BSize(be_plain_font->StringWidth("M") * 13, 120));
+		BSize(be_plain_font->StringWidth("M") * 13,
+			be_plain_font->Size() * 10));
 	fDeviceScroll->SetExplicitMinSize(BSize(sidebar, 40));
 	// String views cap at their text width and would pin the column.
 	fPreview->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));

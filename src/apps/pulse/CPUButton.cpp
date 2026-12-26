@@ -318,7 +318,7 @@ CPUButton::AttachedToWindow()
 {
 	SetTarget(this);
 	SetFont(be_plain_font);
-	SetFontSize(10);
+	SetFontSize(be_plain_font->Size() * 0.85f);
 
 	fReplicantInDeskbar = false;
 

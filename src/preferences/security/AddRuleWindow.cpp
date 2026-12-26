@@ -35,6 +35,7 @@ AddRuleWindow::AddRuleWindow(BWindow* parent, const BMessenger& target)
 	BWindow(BRect(0, 0, 10, 10), B_TRANSLATE("Allow incoming connections"),
 		B_FLOATING_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
 		B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS
 			| B_CLOSE_ON_ESCAPE),
 	fTarget(target)
 {

@@ -93,7 +93,8 @@ AddPrinterDialog::AddPrinterDialog(const BMessenger& replyTo)
 	:
 	BWindow(BRect(80, 80, 640, 560), B_TRANSLATE("Add Printer"),
 		B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE 
-		| B_AUTO_UPDATE_SIZE_LIMITS),
+		| B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS),
 	fReplyTo(replyTo),
 	fPpdsLoaded(false),
 	fBusy(false)

@@ -28,6 +28,7 @@ ProfileNameWindow::ProfileNameWindow(BWindow* parent, const char* suggestion,
 	BWindow(BRect(0, 0, 300, 100), B_TRANSLATE("Save profile"),
 		B_MODAL_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
 		B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS
 			| B_CLOSE_ON_ESCAPE),
 	fTarget(target),
 	fWhat(messageWhat)

@@ -40,7 +40,8 @@ PrinterOptionsDialog::PrinterOptionsDialog(const BMessenger& replyTo,
 		renameMode ? B_TRANSLATE("Rename Printer")
 			: B_TRANSLATE("Printer Options"),
 		B_TITLED_WINDOW,  B_NOT_ZOOMABLE 
-		| B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS),
+		| B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS),
 	fReplyTo(replyTo),
 	fQueue(queue),
 	fInfo(info),

@@ -45,7 +45,7 @@ NormalPulseView::NormalPulseView(BRect rect)
 
 	DetermineVendorAndProcessor();
 	BFont font(be_plain_font);
-	font.SetSize(8);
+	font.SetSize(be_plain_font->Size() * 0.7f);
 	SetFont(&font);
 
 	float width = std::max(StringWidth(fProcessor), 48.0f);

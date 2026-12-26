@@ -172,6 +172,7 @@ PrintersWindow::PrintersWindow()
 	BWindow(BRect(60, 60, 760, 640),
 		B_TRANSLATE("Printers and scanners"),
 		B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS
 			| B_NOT_RESIZABLE | B_QUIT_ON_WINDOW_CLOSE),
 	fBusy(false)
 {

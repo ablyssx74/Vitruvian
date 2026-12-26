@@ -40,6 +40,7 @@ AppearanceWindow::AppearanceWindow(BRect frame)
 	:
 	BWindow(frame, B_TRANSLATE_SYSTEM_NAME("Appearance"), B_TITLED_WINDOW,
 		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS
 			| B_QUIT_ON_WINDOW_CLOSE, B_ALL_WORKSPACES)
 {
 	fDefaultsButton = new BButton("defaults", B_TRANSLATE("Defaults"),

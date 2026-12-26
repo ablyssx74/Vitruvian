@@ -322,7 +322,7 @@ PairsWindow::MessageReceived(BMessage* message)
 				view->SetStylable(true);
 
 				view->GetFont(&font);
-				font.SetSize(18);
+				font.SetSize(be_plain_font->Size() * 1.5f);
 				font.SetFace(B_BOLD_FACE);
 				view->SetFontAndColor(0,
 					strlen(B_TRANSLATE_SYSTEM_NAME("Pairs")), &font);
