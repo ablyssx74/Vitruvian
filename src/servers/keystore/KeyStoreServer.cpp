@@ -114,9 +114,18 @@ KeyStoreServer::~KeyStoreServer()
 void
 KeyStoreServer::MessageReceived(BMessage* message)
 {
+	if (message->what == kMsgBridgeAccess) {
+		_HandleBridgeAccess(message);
+		return;
+	}
+
 	BMessage reply;
 	status_t result = B_UNSUPPORTED;
 	app_info callingAppInfo;
+
+	// Calls from our own team come from the Secret Service bridge, which
+	// has already checked the D-Bus caller.
+	bool fromBridge = message->ReturnAddress().Team() == Team();
 
 	uint32 accessFlags = _AccessFlagsFor(message->what);
 	if (accessFlags == 0)
@@ -187,8 +196,9 @@ KeyStoreServer::MessageReceived(BMessage* message)
 						break;
 					}
 
-					status_t validateResult = _ValidateAppAccess(*keyring,
-						callingAppInfo, accessFlags);
+					status_t validateResult = fromBridge ? B_OK
+						: _ValidateAppAccess(*keyring, callingAppInfo,
+							accessFlags);
 					if (validateResult != B_OK) {
 						result = validateResult;
 						message->what = 0;
@@ -212,8 +222,9 @@ KeyStoreServer::MessageReceived(BMessage* message)
 							break;
 					}
 					status_t validateResult = unlockResult != B_OK
-						? unlockResult : _ValidateAppAccess(*fMasterKeyring,
-							callingAppInfo, accessFlags);
+						? unlockResult : fromBridge ? B_OK
+						: _ValidateAppAccess(*fMasterKeyring, callingAppInfo,
+							accessFlags);
 					if (validateResult != B_OK) {
 						result = validateResult;
 						message->what = 0;
@@ -663,6 +674,40 @@ KeyStoreServer::_AccessStringFor(uint32 accessFlag) const
 	}
 
 	return NULL;
+}
+
+
+void
+KeyStoreServer::_HandleBridgeAccess(BMessage* message)
+{
+	status_t result = B_NOT_ALLOWED;
+	BString keyringName;
+	BString signature;
+	BString path;
+	if (message->ReturnAddress().Team() == Team()
+		&& message->FindString("keyring", &keyringName) == B_OK
+		&& message->FindString("signature", &signature) == B_OK
+		&& message->FindString("path", &path) == B_OK) {
+		Keyring* keyring = _FindKeyring(keyringName);
+		if (keyring == NULL)
+			result = B_BAD_VALUE;
+		else {
+			result = B_OK;
+			while (!keyring->IsUnlocked()) {
+				result = _UnlockKeyring(*keyring);
+				if (result != B_OK)
+					break;
+			}
+			if (result == B_OK) {
+				result = _ValidateAppAccess(*keyring, signature.String(),
+					path.String(), kFlagEnumerateKeys);
+			}
+		}
+	}
+
+	BMessage reply;
+	reply.AddInt32("status", result);
+	message->SendReply(&reply);
 }
 
 

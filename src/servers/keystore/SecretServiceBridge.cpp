@@ -8,11 +8,17 @@
 
 #include "SecretServiceMap.h"
 
+#include <Application.h>
 #include <KeyStore.h>
+#include <Message.h>
+#include <Messenger.h>
 #include <ObjectList.h>
 #include <String.h>
 
+#include "VosCrypto.h"
+
 #include <pthread.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -87,11 +93,12 @@ public:
 			void				Stop();
 
 			void				HandleMethodCall(GDBusMethodInvocation* invocation,
-									const gchar* objectPath,
+									const gchar* sender, const gchar* objectPath,
 									const gchar* method, GVariant* parameters);
-			GVariant*			HandleGetProperty(const gchar* objectPath,
+			GVariant*			HandleGetProperty(const gchar* sender,
+									const gchar* objectPath,
 									const gchar* interfaceName,
-									const gchar* propertyName);
+									const gchar* propertyName, GError** error);
 
 			static void*		_ThreadEntry(void* cookie);
 			void				_ThreadLoop();
@@ -134,6 +141,12 @@ private:
 									GVariantBuilder* unlocked,
 									GVariantBuilder* locked);
 
+			bool				_ResolveCaller(const gchar* sender);
+			bool				_CallerMayRead(const BString& keyring);
+
+			BString				fCallerSignature;
+			BString				fCallerPath;
+			bool				fCallerValid;
 			GDBusConnection*	fConnection;
 			GMainContext*		fContext;
 			GMainLoop*			fLoop;
@@ -147,6 +160,7 @@ private:
 
 SecretServiceBridge::Impl::Impl()
 	:
+	fCallerValid(false),
 	fConnection(NULL),
 	fContext(NULL),
 	fLoop(NULL),
@@ -169,7 +183,8 @@ _on_method_call(GDBusConnection* connection, const gchar* sender,
 	GDBusMethodInvocation* invocation, gpointer user_data)
 {
 	SecretServiceBridge::Impl* impl = (SecretServiceBridge::Impl*)user_data;
-	impl->HandleMethodCall(invocation, objectPath, methodName, parameters);
+	impl->HandleMethodCall(invocation, sender, objectPath, methodName,
+		parameters);
 }
 
 
@@ -179,14 +194,23 @@ _on_get_property(GDBusConnection* connection, const gchar* sender,
 	const gchar* propertyName, GError** error, gpointer user_data)
 {
 	SecretServiceBridge::Impl* impl = (SecretServiceBridge::Impl*)user_data;
-	return impl->HandleGetProperty(objectPath, interfaceName, propertyName);
+	return impl->HandleGetProperty(sender, objectPath, interfaceName,
+		propertyName, error);
 }
 
 
 void
 SecretServiceBridge::Impl::HandleMethodCall(GDBusMethodInvocation* invocation,
-	const gchar* objectPath, const gchar* method, GVariant* parameters)
+	const gchar* sender, const gchar* objectPath, const gchar* method,
+	GVariant* parameters)
 {
+	if (!_ResolveCaller(sender)) {
+		g_dbus_method_invocation_return_dbus_error(invocation,
+			"org.freedesktop.DBus.Error.AccessDenied",
+			"Caller could not be identified");
+		return;
+	}
+
 	bool onCollection = objectPath != NULL
 		&& strncmp(objectPath, kCollectionPrefix, strlen(kCollectionPrefix))
 			== 0;
@@ -220,11 +244,18 @@ SecretServiceBridge::Impl::HandleMethodCall(GDBusMethodInvocation* invocation,
 
 
 GVariant*
-SecretServiceBridge::Impl::HandleGetProperty(const gchar* objectPath,
-	const gchar* interfaceName, const gchar* propertyName)
+SecretServiceBridge::Impl::HandleGetProperty(const gchar* sender,
+	const gchar* objectPath, const gchar* interfaceName,
+	const gchar* propertyName, GError** error)
 {
 	if (objectPath == NULL)
 		return NULL;
+
+	if (!_ResolveCaller(sender)) {
+		g_set_error_literal(error, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
+			"Caller could not be identified");
+		return NULL;
+	}
 
 	if (strcmp(interfaceName, "org.freedesktop.secrets.Service") == 0
 		&& strcmp(propertyName, "Collections") == 0) {
@@ -377,8 +408,76 @@ SecretServiceBridge::Impl::_KeyringForPath(const char* path, BString& keyring,
 
 
 bool
+SecretServiceBridge::Impl::_ResolveCaller(const gchar* sender)
+{
+	fCallerValid = false;
+	if (sender == NULL || fConnection == NULL)
+		return false;
+
+	GError* error = NULL;
+	GVariant* reply = g_dbus_connection_call_sync(fConnection,
+		"org.freedesktop.DBus", "/org/freedesktop/DBus",
+		"org.freedesktop.DBus", "GetConnectionCredentials",
+		g_variant_new("(s)", sender), G_VARIANT_TYPE("(a{sv})"),
+		G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+	if (reply == NULL) {
+		if (error != NULL)
+			g_error_free(error);
+		return false;
+	}
+
+	GVariant* credentials = g_variant_get_child_value(reply, 0);
+	guint32 uid = 0;
+	guint32 pid = 0;
+	bool ok = g_variant_lookup(credentials, "UnixUserID", "u", &uid)
+		&& g_variant_lookup(credentials, "ProcessID", "u", &pid)
+		&& pid != 0 && uid == (guint32)getuid();
+	g_variant_unref(credentials);
+	g_variant_unref(reply);
+	if (!ok)
+		return false;
+
+	char link[64];
+	snprintf(link, sizeof(link), "/proc/%u/exe", (unsigned)pid);
+	char exe[4096];
+	ssize_t length = readlink(link, exe, sizeof(exe) - 1);
+	if (length <= 0)
+		return false;
+	exe[length] = '\0';
+
+	fCallerSignature = "dbus:";
+	fCallerSignature << exe;
+	fCallerPath = exe;
+	fCallerValid = true;
+	return true;
+}
+
+
+bool
+SecretServiceBridge::Impl::_CallerMayRead(const BString& keyring)
+{
+	if (!fCallerValid)
+		return false;
+
+	BMessage request(kMsgBridgeAccess);
+	request.AddString("keyring", keyring);
+	request.AddString("signature", fCallerSignature);
+	request.AddString("path", fCallerPath);
+	BMessage reply;
+	if (BMessenger(be_app).SendMessage(&request, &reply) != B_OK)
+		return false;
+
+	int32 status = B_ERROR;
+	return reply.FindInt32("status", &status) == B_OK && status == B_OK;
+}
+
+
+bool
 SecretServiceBridge::Impl::_UnlockKeyring(const BString& keyring)
 {
+	if (!_CallerMayRead(keyring))
+		return false;
+
 	if (fKeyStore.IsKeyringUnlocked(keyring.String()))
 		return true;
 
@@ -398,7 +497,8 @@ SecretServiceBridge::Impl::_SearchKeyring(const BString& keyring,
 	const SsAttributeSet& query, GVariantBuilder* unlocked,
 	GVariantBuilder* locked)
 {
-	if (!fKeyStore.IsKeyringUnlocked(keyring.String()))
+	if (!fKeyStore.IsKeyringUnlocked(keyring.String())
+		|| !_CallerMayRead(keyring))
 		return;
 
 	uint32 cookie = 0;
@@ -498,7 +598,7 @@ SecretServiceBridge::Impl::_ReplyGetSecrets(
 		BString keyring;
 		bool isCollection = false;
 		if (_KeyringForPath(itemPath, keyring, &isCollection)
-			&& !isCollection) {
+			&& !isCollection && _CallerMayRead(keyring)) {
 			uint32 cookie = 0;
 			BPasswordKey key;
 			while (true) {

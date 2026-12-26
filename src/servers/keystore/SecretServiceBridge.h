@@ -9,6 +9,11 @@
 #include <SupportDefs.h>
 
 
+enum {
+	kMsgBridgeAccess	= 'SSac'
+};
+
+
 class SecretServiceBridge {
 public:
 								SecretServiceBridge();

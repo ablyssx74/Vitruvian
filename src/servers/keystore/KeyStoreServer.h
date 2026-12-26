@@ -32,6 +32,7 @@ private:
 
 		uint32						_AccessFlagsFor(uint32 command) const;
 		const char*					_AccessStringFor(uint32 accessFlag) const;
+		void						_HandleBridgeAccess(BMessage* message);
 		status_t					_ResolveCallingApp(const BMessage& message,
 										app_info& callingAppInfo) const;
 
