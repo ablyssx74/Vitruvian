@@ -508,6 +508,13 @@ PlayPauseButton::PlayPauseButton(BRect frame, const char *name,
 {
 }
 
+PlayPauseButton::~PlayPauseButton()
+{
+	delete fRunner;
+	delete fBlinkMessage;
+}
+
+
 void 
 PlayPauseButton::SetStopped()
 {
@@ -642,6 +649,13 @@ RecordButton::RecordButton(BRect frame, const char *name,
 		fBlinkMessage(blinkMessage)
 {
 }
+
+RecordButton::~RecordButton()
+{
+	delete fRunner;
+	delete fBlinkMessage;
+}
+
 
 void 
 RecordButton::SetStopped()

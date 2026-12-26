@@ -116,6 +116,7 @@ public:
 		uint32 key = 0,						// optional shortcut key
 		uint32 modifiers = 0,				// optional shortcut key modifier
 		uint32 resizeFlags = B_FOLLOW_LEFT | B_FOLLOW_TOP);
+	virtual ~PlayPauseButton();
 	
 	// These need get called periodically to update the button state
 	// OK to call them over and over - once the state is correct, the call
@@ -168,6 +169,7 @@ public:
 		uint32 key = 0,						// optional shortcut key
 		uint32 modifiers = 0,				// optional shortcut key modifier
 		uint32 resizeFlags = B_FOLLOW_LEFT | B_FOLLOW_TOP);
+	virtual ~RecordButton();
 	
 	// These need get called periodically to update the button state
 	// OK to call them over and over - once the state is correct, the call
