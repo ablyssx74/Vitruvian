@@ -40,6 +40,8 @@ static const char* kKeyringKeysIdentifier = "Keyrings";
 
 static const uint32 kKeyStoreFormatVersion = 1;
 
+static const uint32 kMsgPromptDone = 'ksPD';
+
 static const uint32 kFlagGetKey						= 0x0001;
 static const uint32 kFlagEnumerateKeys				= 0x0002;
 static const uint32 kFlagAddKey						= 0x0004;
@@ -70,7 +72,12 @@ KeyStoreServer::KeyStoreServer()
 	BApplication(kKeyStoreServerSignature),
 	fMasterKeyring(NULL),
 	fKeyrings(20),
-	fSecretService(NULL)
+	fSecretService(NULL),
+	fParkedMessages(20),
+	fPromptOpen(false),
+	fReplaying(false),
+	fRefusedStatus(B_OK),
+	fOneShotGrants(5)
 {
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
@@ -116,14 +123,55 @@ KeyStoreServer::~KeyStoreServer()
 }
 
 
+KeyStoreServer::PromptNeed::PromptNeed()
+	:
+	kind(kNone),
+	flags(0),
+	appFlags(0),
+	appIsNew(false),
+	appWasUpdated(false)
+{
+}
+
+
+bool
+KeyStoreServer::PromptNeed::Matches(const PromptNeed& other) const
+{
+	if (kind != other.kind || keyring != other.keyring)
+		return false;
+
+	return kind != kApp || (signature == other.signature
+		&& path == other.path && flags == other.flags);
+}
+
+
 void
 KeyStoreServer::MessageReceived(BMessage* message)
 {
-	if (message->what == kMsgBridgeAccess) {
-		_HandleBridgeAccess(message);
+	if (message->what == kMsgPromptDone) {
+		_HandlePromptDone(message);
 		return;
 	}
 
+	_HandleParked(message);
+}
+
+
+bool
+KeyStoreServer::_HandleParked(BMessage* message)
+{
+	if (message->what == kMsgBridgeAccess)
+		return _HandleBridgeAccess(message);
+
+	return _HandleMessage(message);
+}
+
+
+// Returns true if the message was parked until a prompt completes; it is
+// then not replied to yet.
+bool
+KeyStoreServer::_HandleMessage(BMessage* message)
+{
 	BMessage reply;
 	status_t result = B_UNSUPPORTED;
 	app_info callingAppInfo;
@@ -191,19 +239,27 @@ KeyStoreServer::MessageReceived(BMessage* message)
 					// These need keyring access to do anything.
 					status_t unlockResult = B_OK;
 					while (!keyring->IsUnlocked()) {
-						unlockResult = _UnlockKeyring(*keyring);
+						unlockResult = _UnlockOrPark(*keyring, message);
 						if (unlockResult != B_OK)
 							break;
 					}
+					if (unlockResult == B_WOULD_BLOCK)
+						return true;
 					if (unlockResult != B_OK) {
 						result = unlockResult;
 						message->what = 0;
 						break;
 					}
 
-					status_t validateResult = fromBridge ? B_OK
-						: _ValidateAppAccess(*keyring, callingAppInfo,
-							accessFlags);
+					status_t validateResult = B_OK;
+					if (!fromBridge) {
+						BPath appPath(&callingAppInfo.ref);
+						validateResult = _ValidateOrPark(*keyring,
+							callingAppInfo.signature, appPath.Path(),
+							accessFlags, message);
+					}
+					if (validateResult == B_WOULD_BLOCK)
+						return true;
 					if (validateResult != B_OK) {
 						result = validateResult;
 						message->what = 0;
@@ -222,14 +278,19 @@ KeyStoreServer::MessageReceived(BMessage* message)
 					// Management commands are granted on the master keyring.
 					status_t unlockResult = B_OK;
 					while (!fMasterKeyring->IsUnlocked()) {
-						unlockResult = _UnlockKeyring(*fMasterKeyring);
+						unlockResult = _UnlockOrPark(*fMasterKeyring, message);
 						if (unlockResult != B_OK)
 							break;
 					}
-					status_t validateResult = unlockResult != B_OK
-						? unlockResult : fromBridge ? B_OK
-						: _ValidateAppAccess(*fMasterKeyring, callingAppInfo,
-							accessFlags);
+					status_t validateResult = unlockResult;
+					if (validateResult == B_OK && !fromBridge) {
+						BPath appPath(&callingAppInfo.ref);
+						validateResult = _ValidateOrPark(*fMasterKeyring,
+							callingAppInfo.signature, appPath.Path(),
+							accessFlags, message);
+					}
+					if (validateResult == B_WOULD_BLOCK)
+						return true;
 					if (validateResult != B_OK) {
 						result = validateResult;
 						message->what = 0;
@@ -431,7 +492,10 @@ KeyStoreServer::MessageReceived(BMessage* message)
 		{
 			// We also need access to the master keyring.
 			while (!fMasterKeyring->IsUnlocked()) {
-				status_t unlockResult = _UnlockKeyring(*fMasterKeyring);
+				status_t unlockResult = _UnlockOrPark(*fMasterKeyring,
+					message);
+				if (unlockResult == B_WOULD_BLOCK)
+					return true;
 				if (unlockResult != B_OK) {
 					result = unlockResult;
 					message->what = 0;
@@ -532,6 +596,8 @@ KeyStoreServer::MessageReceived(BMessage* message)
 
 		message->SendReply(&reply);
 	}
+
+	return false;
 }
 
 
@@ -710,7 +776,7 @@ KeyStoreServer::_AccessStringFor(uint32 accessFlag) const
 }
 
 
-void
+bool
 KeyStoreServer::_HandleBridgeAccess(BMessage* message)
 {
 	status_t result = B_NOT_ALLOWED;
@@ -727,20 +793,23 @@ KeyStoreServer::_HandleBridgeAccess(BMessage* message)
 		else {
 			result = B_OK;
 			while (!keyring->IsUnlocked()) {
-				result = _UnlockKeyring(*keyring);
+				result = _UnlockOrPark(*keyring, message);
 				if (result != B_OK)
 					break;
 			}
 			if (result == B_OK) {
-				result = _ValidateAppAccess(*keyring, signature.String(),
-					path.String(), kFlagEnumerateKeys);
+				result = _ValidateOrPark(*keyring, signature.String(),
+					path.String(), kFlagEnumerateKeys, message);
 			}
+			if (result == B_WOULD_BLOCK)
+				return true;
 		}
 	}
 
 	BMessage reply;
 	reply.AddInt32("status", result);
 	message->SendReply(&reply);
+	return false;
 }
 
 
@@ -767,18 +836,8 @@ KeyStoreServer::_ResolveCallingApp(const BMessage& message,
 
 
 status_t
-KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const app_info& appInfo,
-	uint32 accessFlags)
-{
-	BPath path(&appInfo.ref);
-	return _ValidateAppAccess(keyring, appInfo.signature, path.Path(),
-		accessFlags);
-}
-
-
-status_t
 KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const char* signature,
-	const char* pathString, uint32 accessFlags)
+	const char* pathString, uint32 accessFlags, PromptNeed& need)
 {
 	BMessage appMessage;
 	status_t result = keyring.FindApplication(signature, pathString,
@@ -812,38 +871,201 @@ KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const char* signature,
 	if ((accessFlags & appFlags) == accessFlags)
 		return B_OK;
 
-	const char* accessString = _AccessStringFor(accessFlags);
-	bool allowAlways = false;
-	result = _RequestAppAccess(keyring.Name(), signature, pathString,
-		accessString, appIsNew, appWasUpdated, accessFlags, allowAlways);
-	if (result != B_OK || !allowAlways)
-		return result;
+	need.kind = PromptNeed::kApp;
+	need.keyring = keyring.Name();
+	need.signature = signature;
+	need.path = pathString;
+	need.checksum = checksum;
+	need.flags = accessFlags;
+	need.appFlags = appFlags;
+	need.appIsNew = appIsNew;
+	need.appWasUpdated = appWasUpdated;
 
-	appMessage.MakeEmpty();
-	appMessage.AddString("path", pathString);
-	appMessage.AddUInt32("flags", appFlags | accessFlags);
-	appMessage.AddString("checksum", checksum);
+	if (_HasOneShotGrant(need))
+		return B_OK;
 
-	keyring.RemoveApplication(signature, pathString);
-	if (keyring.AddApplication(signature, appMessage) == B_OK)
-		_WriteKeyStoreDatabase();
+	return B_WOULD_BLOCK;
+}
 
-	return B_OK;
+
+bool
+KeyStoreServer::_HasOneShotGrant(const PromptNeed& need) const
+{
+	for (int32 i = 0; i < fOneShotGrants.CountItems(); i++) {
+		if (fOneShotGrants.ItemAt(i)->Matches(need))
+			return true;
+	}
+
+	return false;
 }
 
 
 status_t
-KeyStoreServer::_RequestAppAccess(const BString& keyringName,
-	const char* signature, const char* path, const char* accessString,
-	bool appIsNew, bool appWasUpdated, uint32 accessFlags, bool& allowAlways)
+KeyStoreServer::_ValidateOrPark(Keyring& keyring, const char* signature,
+	const char* path, uint32 accessFlags, BMessage* message)
 {
-	AppAccessRequestWindow* requestWindow
-		= new(std::nothrow) AppAccessRequestWindow(keyringName, signature, path,
-			accessString, appIsNew, appWasUpdated);
-	if (requestWindow == NULL)
+	PromptNeed need;
+	status_t result = _ValidateAppAccess(keyring, signature, path, accessFlags,
+		need);
+	if (result != B_WOULD_BLOCK)
+		return result;
+
+	return _ParkOrFail(message, need);
+}
+
+
+status_t
+KeyStoreServer::_UnlockOrPark(Keyring& keyring, BMessage* message)
+{
+	PromptNeed need;
+	status_t result = _UnlockKeyring(keyring, need);
+	if (result != B_WOULD_BLOCK)
+		return result;
+
+	return _ParkOrFail(message, need);
+}
+
+
+// Queues the message behind the open prompt, opening one for this need if
+// none is open. Returns B_WOULD_BLOCK once parked.
+status_t
+KeyStoreServer::_ParkOrFail(BMessage* message, const PromptNeed& need)
+{
+	// The prompt for this very need just ended without a grant.
+	if (fReplaying && fRefusedPrompt.Matches(need))
+		return fRefusedStatus;
+
+	if (!fPromptOpen) {
+		status_t result = _OpenPrompt(need);
+		if (result != B_OK)
+			return result;
+	}
+
+	if (message == CurrentMessage())
+		message = DetachCurrentMessage();
+
+	if (!fParkedMessages.AddItem(message)) {
+		// Out of memory: the message cannot be answered later.
+		BMessage reply(KEY_STORE_RESULT);
+		reply.AddInt32("result", B_NO_MEMORY);
+		message->SendReply(&reply);
+		delete message;
+	}
+
+	return B_WOULD_BLOCK;
+}
+
+
+status_t
+KeyStoreServer::_OpenPrompt(const PromptNeed& need)
+{
+	BMessage* done = new(std::nothrow) BMessage(kMsgPromptDone);
+	if (done == NULL)
 		return B_NO_MEMORY;
 
-	return requestWindow->RequestAppAccess(allowAlways);
+	status_t result;
+	if (need.kind == PromptNeed::kKey) {
+		KeyRequestWindow* window = new(std::nothrow) KeyRequestWindow();
+		if (window == NULL) {
+			delete done;
+			return B_NO_MEMORY;
+		}
+
+		result = window->Start(need.keyring, BMessenger(this), done);
+		if (result != B_OK) {
+			delete window;
+			return result;
+		}
+	} else {
+		AppAccessRequestWindow* window
+			= new(std::nothrow) AppAccessRequestWindow(need.keyring,
+				need.signature, need.path, _AccessStringFor(need.flags),
+				need.appIsNew, need.appWasUpdated);
+		if (window == NULL) {
+			delete done;
+			return B_NO_MEMORY;
+		}
+
+		result = window->Start(BMessenger(this), done);
+		if (result != B_OK) {
+			delete window;
+			return result;
+		}
+	}
+
+	fPromptOpen = true;
+	fOpenPrompt = need;
+	return B_OK;
+}
+
+
+void
+KeyStoreServer::_HandlePromptDone(BMessage* message)
+{
+	PromptNeed need = fOpenPrompt;
+	fPromptOpen = false;
+	fOpenPrompt = PromptNeed();
+
+	int32 status;
+	if (message->FindInt32("status", &status) != B_OK)
+		status = B_CANCELED;
+
+	PromptNeed refused;
+	status_t refusedStatus = B_OK;
+	Keyring* keyring = _FindKeyring(need.keyring);
+
+	if (need.kind == PromptNeed::kKey) {
+		BMessage keyMessage;
+		if (status != B_OK
+			|| message->FindMessage("key", &keyMessage) != B_OK) {
+			if (status == B_OK)
+				status = B_ERROR;
+			refused = need;
+			refusedStatus = status;
+		} else if (keyring != NULL && !keyring->IsUnlocked()) {
+			// A wrong passphrase leaves the keyring locked.
+			keyring->Unlock(&keyMessage);
+		}
+	} else if (need.kind == PromptNeed::kApp) {
+		bool allowAlways = false;
+		message->FindBool("allowAlways", &allowAlways);
+		if (status != B_OK) {
+			refused = need;
+			refusedStatus = status;
+		} else if (allowAlways && keyring != NULL) {
+			BMessage appMessage;
+			appMessage.AddString("path", need.path);
+			appMessage.AddUInt32("flags", need.appFlags | need.flags);
+			appMessage.AddString("checksum", need.checksum);
+
+			keyring->RemoveApplication(need.signature, need.path);
+			if (keyring->AddApplication(need.signature, appMessage) == B_OK)
+				_WriteKeyStoreDatabase();
+		} else if (!allowAlways) {
+			PromptNeed* grant = new(std::nothrow) PromptNeed(need);
+			if (grant != NULL && !fOneShotGrants.AddItem(grant))
+				delete grant;
+		}
+	}
+
+	fRefusedPrompt = refused;
+	fRefusedStatus = refusedStatus;
+	fReplaying = true;
+
+	MessageList parked(fParkedMessages.CountItems());
+	for (int32 i = 0; i < fParkedMessages.CountItems(); i++)
+		parked.AddItem(fParkedMessages.ItemAt(i));
+	fParkedMessages.MakeEmpty();
+
+	for (int32 i = 0; i < parked.CountItems(); i++) {
+		BMessage* parkedMessage = parked.ItemAt(i);
+		if (!_HandleParked(parkedMessage))
+			delete parkedMessage;
+	}
+
+	fReplaying = false;
+	fRefusedPrompt = PromptNeed();
+	fOneShotGrants.MakeEmpty();
 }
 
 
@@ -893,7 +1115,7 @@ KeyStoreServer::_RemoveKeyring(const BString& name)
 
 
 status_t
-KeyStoreServer::_UnlockKeyring(Keyring& keyring)
+KeyStoreServer::_UnlockKeyring(Keyring& keyring, PromptNeed& need)
 {
 	if (!keyring.HasUnlockKey())
 		return keyring.Unlock(NULL);
@@ -910,23 +1132,10 @@ KeyStoreServer::_UnlockKeyring(Keyring& keyring)
 		}
 	}
 
-	// No key, we need to request one from the user.
-	status_t result = _RequestKey(keyring.Name(), keyMessage);
-	if (result != B_OK)
-		return result;
-
-	return keyring.Unlock(&keyMessage);
-}
-
-
-status_t
-KeyStoreServer::_RequestKey(const BString& keyringName, BMessage& keyMessage)
-{
-	KeyRequestWindow* requestWindow = new(std::nothrow) KeyRequestWindow();
-	if (requestWindow == NULL)
-		return B_NO_MEMORY;
-
-	return requestWindow->RequestKey(keyringName, keyMessage);
+	// No key, the user has to be asked.
+	need.kind = PromptNeed::kKey;
+	need.keyring = keyring.Name();
+	return B_WOULD_BLOCK;
 }
 
 

@@ -34,6 +34,7 @@
 static const uint32 kMessageCancel = 'btcl';
 static const bigtime_t kRequestTimeout = 120000000;
 static const uint32 kMessageUnlock = 'btul';
+static const uint32 kMessageTimeout = 'bttm';
 
 
 class KeyRequestView : public BView {
@@ -158,13 +159,9 @@ KeyRequestWindow::KeyRequestWindow()
 			| B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE | B_AUTO_UPDATE_SIZE_LIMITS
 			| B_CLOSE_ON_ESCAPE),
 	fRequestView(NULL),
-	fDoneSem(-1),
-	fResult(B_ERROR)
+	fDoneMessage(NULL),
+	fTimeoutRunner(NULL)
 {
-	fDoneSem = create_sem(0, "keyring unlock dialog");
-	if (fDoneSem < 0)
-		return;
-
 	BLayout* layout = new(std::nothrow) BGroupLayout(B_HORIZONTAL);
 	if (layout == NULL)
 		return;
@@ -181,17 +178,16 @@ KeyRequestWindow::KeyRequestWindow()
 
 KeyRequestWindow::~KeyRequestWindow()
 {
-	if (fDoneSem >= 0)
-		delete_sem(fDoneSem);
+	delete fTimeoutRunner;
+	delete fDoneMessage;
 }
 
 
 bool
 KeyRequestWindow::QuitRequested()
 {
-	fResult = B_CANCELED;
-	release_sem(fDoneSem);
-	return false;
+	_Send(B_CANCELED);
+	return true;
 }
 
 
@@ -201,8 +197,9 @@ KeyRequestWindow::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMessageCancel:
 		case kMessageUnlock:
-			fResult = message->what == kMessageUnlock ? B_OK : B_CANCELED;
-			release_sem(fDoneSem);
+		case kMessageTimeout:
+			_Send(message->what == kMessageUnlock ? B_OK : B_CANCELED);
+			Quit();
 			return;
 	}
 
@@ -211,29 +208,45 @@ KeyRequestWindow::MessageReceived(BMessage* message)
 
 
 status_t
-KeyRequestWindow::RequestKey(const BString& keyringName, BMessage& keyMessage)
+KeyRequestWindow::Start(const BString& keyringName, BMessenger target,
+	BMessage* doneMessage)
 {
+	fTarget = target;
+	fDoneMessage = doneMessage;
+	if (fRequestView == NULL)
+		return B_NO_MEMORY;
+
 	fRequestView->SetUp(keyringName);
 
 	ResizeToPreferred();
 	CenterOnScreen();
 	Show();
 
-	status_t waitStatus;
-	do {
-		waitStatus = acquire_sem_etc(fDoneSem, 1, B_RELATIVE_TIMEOUT,
-			kRequestTimeout);
-	} while (waitStatus == B_INTERRUPTED);
-
 	// an unanswered request is cancelled
-	if (waitStatus != B_OK)
-		fResult = B_CANCELED;
+	BMessage timeout(kMessageTimeout);
+	fTimeoutRunner = new(std::nothrow) BMessageRunner(BMessenger(this),
+		&timeout, kRequestTimeout, 1);
+	return B_OK;
+}
 
-	status_t result = fResult;
-	if (result == B_OK)
-		result = fRequestView->Complete(keyMessage);
 
-	LockLooper();
-	Quit();
-	return result;
+void
+KeyRequestWindow::_Send(status_t status)
+{
+	if (fDoneMessage == NULL)
+		return;
+
+	fDoneMessage->AddInt32("status", status);
+	if (status == B_OK) {
+		BMessage keyMessage;
+		status = fRequestView->Complete(keyMessage);
+		if (status == B_OK)
+			fDoneMessage->AddMessage("key", &keyMessage);
+		else
+			fDoneMessage->ReplaceInt32("status", status);
+	}
+
+	fTarget.SendMessage(fDoneMessage);
+	delete fDoneMessage;
+	fDoneMessage = NULL;
 }

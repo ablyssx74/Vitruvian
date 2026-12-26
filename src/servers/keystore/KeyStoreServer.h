@@ -28,44 +28,79 @@ virtual								~KeyStoreServer();
 virtual	void						MessageReceived(BMessage* message);
 
 private:
+		struct PromptNeed {
+			enum Kind {
+				kNone,
+				kKey,
+				kApp
+			};
+
+			Kind						kind;
+			BString						keyring;
+			BString						signature;
+			BString						path;
+			BString						checksum;
+			uint32						flags;
+			uint32						appFlags;
+			bool						appIsNew;
+			bool						appWasUpdated;
+
+										PromptNeed();
+			bool						Matches(const PromptNeed& other) const;
+		};
+
+		typedef BObjectList<BMessage> MessageList;
+
+		bool						_HandleMessage(BMessage* message);
+		void						_HandlePromptDone(BMessage* message);
+		bool						_HandleParked(BMessage* message);
+		status_t					_ParkOrFail(BMessage* message,
+										const PromptNeed& need);
+		status_t					_OpenPrompt(const PromptNeed& need);
+		status_t					_UnlockOrPark(Keyring& keyring,
+										BMessage* message);
+		status_t					_ValidateOrPark(Keyring& keyring,
+										const char* signature,
+										const char* path, uint32 accessFlags,
+										BMessage* message);
+		bool						_HasOneShotGrant(
+										const PromptNeed& need) const;
+
 		status_t					_ReadKeyStoreDatabase();
 		status_t					_WriteKeyStoreDatabase();
 
 		uint32						_AccessFlagsFor(uint32 command) const;
 		const char*					_AccessStringFor(uint32 accessFlag) const;
-		void						_HandleBridgeAccess(BMessage* message);
+		bool						_HandleBridgeAccess(BMessage* message);
 		status_t					_ResolveCallingApp(const BMessage& message,
 										app_info& callingAppInfo) const;
 
 		status_t					_ValidateAppAccess(Keyring& keyring,
-										const app_info& appInfo,
-										uint32 accessFlags);
-		status_t					_ValidateAppAccess(Keyring& keyring,
 										const char* signature,
-										const char* path, uint32 accessFlags);
-		status_t					_RequestAppAccess(
-										const BString& keyringName,
-										const char* signature,
-										const char* path,
-										const char* accessString, bool appIsNew,
-										bool appWasUpdated, uint32 accessFlags,
-										bool& allowAlways);
+										const char* path, uint32 accessFlags,
+										PromptNeed& need);
 
 		Keyring*					_FindKeyring(const BString& name) const;
 
 		status_t					_AddKeyring(const BString& name);
 		status_t					_RemoveKeyring(const BString& name);
 
-		status_t					_UnlockKeyring(Keyring& keyring);
-
-		status_t					_RequestKey(const BString& keyringName,
-										BMessage& keyMessage);
+		status_t					_UnlockKeyring(Keyring& keyring,
+										PromptNeed& need);
 
 		Keyring*					fMasterKeyring;
 		KeyringList					fKeyrings;
 		BFile						fKeyStoreFile;
 		BString						fKeyStorePath;
 		SecretServiceBridge*		fSecretService;
+
+		MessageList					fParkedMessages;
+		bool						fPromptOpen;
+		PromptNeed					fOpenPrompt;
+		bool						fReplaying;
+		PromptNeed					fRefusedPrompt;
+		status_t					fRefusedStatus;
+		BObjectList<PromptNeed, true> fOneShotGrants;
 };
 
 

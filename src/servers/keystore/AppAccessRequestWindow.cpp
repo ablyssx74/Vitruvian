@@ -23,6 +23,7 @@
 static const uint32 kMessageDisallow = 'btda';
 static const uint32 kMessageOnce = 'btao';
 static const uint32 kMessageAlways = 'btaa';
+static const uint32 kMessageTimeout = 'bttm';
 static const bigtime_t kRequestTimeout = 120000000;
 
 
@@ -34,14 +35,9 @@ AppAccessRequestWindow::AppAccessRequestWindow(const char* keyringName,
 		B_TITLED_WINDOW, B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS
 			| B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE | B_AUTO_UPDATE_SIZE_LIMITS
 			| B_CLOSE_ON_ESCAPE),
-	fDoneSem(-1),
-	fResult(kMessageDisallow)
+	fDoneMessage(NULL),
+	fTimeoutRunner(NULL)
 {
-	fDoneSem = create_sem(0, "application keyring access dialog");
-	if (fDoneSem < 0)
-		return;
-
-
 	BBitmap icon = GetIcon(32 * icon_layout_scale());
 	fStripeView = new BStripeView(icon);
 
@@ -121,17 +117,16 @@ AppAccessRequestWindow::AppAccessRequestWindow(const char* keyringName,
 
 AppAccessRequestWindow::~AppAccessRequestWindow()
 {
-	if (fDoneSem >= 0)
-		delete_sem(fDoneSem);
+	delete fTimeoutRunner;
+	delete fDoneMessage;
 }
 
 
 bool
 AppAccessRequestWindow::QuitRequested()
 {
-	fResult = kMessageDisallow;
-	release_sem(fDoneSem);
-	return false;
+	_Send(kMessageDisallow);
+	return true;
 }
 
 
@@ -142,8 +137,9 @@ AppAccessRequestWindow::MessageReceived(BMessage* message)
 		case kMessageDisallow:
 		case kMessageOnce:
 		case kMessageAlways:
-			fResult = message->what;
-			release_sem(fDoneSem);
+		case kMessageTimeout:
+			_Send(message->what);
+			Quit();
 			return;
 	}
 
@@ -152,8 +148,11 @@ AppAccessRequestWindow::MessageReceived(BMessage* message)
 
 
 status_t
-AppAccessRequestWindow::RequestAppAccess(bool& allowAlways)
+AppAccessRequestWindow::Start(BMessenger target, BMessage* doneMessage)
 {
+	fTarget = target;
+	fDoneMessage = doneMessage;
+
 	ResizeToPreferred();
 	CenterOnScreen();
 	// Stay above the requesting app, which may activate itself meanwhile.
@@ -161,36 +160,37 @@ AppAccessRequestWindow::RequestAppAccess(bool& allowAlways)
 	Show();
 	Activate();
 
-	status_t waitStatus;
-	do {
-		waitStatus = acquire_sem_etc(fDoneSem, 1, B_RELATIVE_TIMEOUT,
-			kRequestTimeout);
-	} while (waitStatus == B_INTERRUPTED);
-
 	// an unanswered request is a refusal
-	if (waitStatus != B_OK)
-		fResult = kMessageDisallow;
+	BMessage timeout(kMessageTimeout);
+	fTimeoutRunner = new(std::nothrow) BMessageRunner(BMessenger(this),
+		&timeout, kRequestTimeout, 1);
+	return B_OK;
+}
 
-	status_t result;
-	switch (fResult) {
-		default:
-		case kMessageDisallow:
-			result = B_NOT_ALLOWED;
-			allowAlways = false;
-			break;
+
+void
+AppAccessRequestWindow::_Send(uint32 result)
+{
+	if (fDoneMessage == NULL)
+		return;
+
+	status_t status = B_NOT_ALLOWED;
+	bool allowAlways = false;
+	switch (result) {
 		case kMessageOnce:
-			result = B_OK;
-			allowAlways = false;
+			status = B_OK;
 			break;
 		case kMessageAlways:
-			result = B_OK;
+			status = B_OK;
 			allowAlways = true;
 			break;
 	}
 
-	LockLooper();
-	Quit();
-	return result;
+	fDoneMessage->AddInt32("status", status);
+	fDoneMessage->AddBool("allowAlways", allowAlways);
+	fTarget.SendMessage(fDoneMessage);
+	delete fDoneMessage;
+	fDoneMessage = NULL;
 }
 
 

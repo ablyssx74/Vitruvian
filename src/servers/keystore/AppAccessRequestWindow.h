@@ -8,6 +8,8 @@
 #include <Bitmap.h>
 #include <Button.h>
 #include <Message.h>
+#include <MessageRunner.h>
+#include <Messenger.h>
 #include <Window.h>
 
 #include "StripeView.h"
@@ -28,12 +30,16 @@ virtual								~AppAccessRequestWindow();
 virtual	bool						QuitRequested();
 virtual	void						MessageReceived(BMessage* message);
 
-		status_t					RequestAppAccess(bool& allowAlways);
+		status_t					Start(BMessenger target,
+										BMessage* doneMessage);
 		BBitmap						GetIcon(int32 iconSize);
 private:
 		AppAccessRequestView*		fRequestView;
-		sem_id						fDoneSem;
-		uint32						fResult;
+		void						_Send(uint32 result);
+
+		BMessenger					fTarget;
+		BMessage*					fDoneMessage;
+		BMessageRunner*				fTimeoutRunner;
 		BButton* 					fDisallowButton;
 		BButton* 					fOnceButton;
 		BButton* 					fAlwaysButton;

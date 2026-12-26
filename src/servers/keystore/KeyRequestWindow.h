@@ -7,6 +7,8 @@
 
 
 #include <Message.h>
+#include <MessageRunner.h>
+#include <Messenger.h>
 #include <Window.h>
 
 
@@ -21,13 +23,17 @@ virtual								~KeyRequestWindow();
 virtual	bool						QuitRequested();
 virtual	void						MessageReceived(BMessage* message);
 
-		status_t					RequestKey(const BString& keyringName,
-										BMessage& keyMessage);
+		status_t					Start(const BString& keyringName,
+										BMessenger target,
+										BMessage* doneMessage);
 
 private:
+		void						_Send(status_t status);
+
 		KeyRequestView*				fRequestView;
-		sem_id						fDoneSem;
-		status_t					fResult;
+		BMessenger					fTarget;
+		BMessage*					fDoneMessage;
+		BMessageRunner*				fTimeoutRunner;
 };
 
 
