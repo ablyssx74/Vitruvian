@@ -595,7 +595,7 @@ send_data(thread_id thread, int32 code,
 {
 	CALLED();
 
-	if (buffer == NULL || bufferSize == 0)
+	if (buffer == NULL && bufferSize > 0)
 		return B_BAD_VALUE;
 
 	int nexus = BKernelPrivate::Team::GetNexusDescriptor();
@@ -621,7 +621,7 @@ receive_data(thread_id* sender, void* buffer, size_t bufferSize)
 {
 	CALLED();
 
-	if (sender == NULL || buffer == NULL || bufferSize == 0)
+	if (sender == NULL || (buffer == NULL && bufferSize > 0))
 		return B_BAD_VALUE;
 
 	int nexus = BKernelPrivate::Team::GetNexusDescriptor();
