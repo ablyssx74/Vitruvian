@@ -18,6 +18,8 @@
 #include <string.h>
 #include <time.h>
 #include <sys/stat.h>
+#include <dirent.h>
+#include <sys/sysmacros.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -1583,16 +1585,97 @@ handle_switch_vt(BPrivate::KMessage& kmsg, uid_t sender_uid)
 }
 
 
-// Hands uinput, hidraw and joystick event nodes to the session user for
-// clients that missed the uaccess ACL. Nothing else may pass.
 static bool
-input_device_path_allowed(const char* path, bool checkJoystick)
+udev_is_joystick(const char* devPath)
+{
+	struct stat st;
+	if (stat(devPath, &st) < 0 || !S_ISCHR(st.st_mode))
+		return false;
+	char file[PATH_MAX];
+	snprintf(file, sizeof(file), "/run/udev/data/c%u:%u",
+		major(st.st_rdev), minor(st.st_rdev));
+	FILE* f = fopen(file, "re");
+	if (f == NULL)
+		return false;
+	char line[512];
+	bool joystick = false;
+	while (fgets(line, sizeof(line), f) != NULL) {
+		if (strcmp(line, "E:ID_INPUT_JOYSTICK=1\n") == 0) {
+			joystick = true;
+			break;
+		}
+	}
+	fclose(f);
+	return joystick;
+}
+
+
+// A hidraw node qualifies when udev tags it as a joystick, or when an
+// input node of the same HID device is tagged.
+static bool
+hidraw_is_joystick(const char* path)
+{
+	if (udev_is_joystick(path))
+		return true;
+
+	char sysPath[PATH_MAX];
+	snprintf(sysPath, sizeof(sysPath), "/sys/class/hidraw/%s/device/input",
+		path + 5);
+	DIR* dir = opendir(sysPath);
+	if (dir == NULL)
+		return false;
+	bool joystick = false;
+	struct dirent* entry;
+	while (!joystick && (entry = readdir(dir)) != NULL) {
+		if (strncmp(entry->d_name, "input", 5) != 0)
+			continue;
+		char inputPath[PATH_MAX];
+		snprintf(inputPath, sizeof(inputPath), "%s/%s", sysPath,
+			entry->d_name);
+		DIR* inputDir = opendir(inputPath);
+		if (inputDir == NULL)
+			continue;
+		struct dirent* node;
+		while (!joystick && (node = readdir(inputDir)) != NULL) {
+			if (strncmp(node->d_name, "event", 5) != 0)
+				continue;
+			char devPath[PATH_MAX];
+			snprintf(devPath, sizeof(devPath), "/dev/input/%s", node->d_name);
+			joystick = udev_is_joystick(devPath);
+		}
+		closedir(inputDir);
+	}
+	closedir(dir);
+	return joystick;
+}
+
+
+// uinput goes to input_server only.
+static bool
+peer_is_input_server(pid_t pid)
+{
+	char link[64];
+	snprintf(link, sizeof(link), "/proc/%d/exe", (int)pid);
+	char exe[PATH_MAX];
+	ssize_t length = readlink(link, exe, sizeof(exe) - 1);
+	if (length <= 0)
+		return false;
+	exe[length] = '\0';
+	return strcmp(exe, "/system/servers/input_server") == 0;
+}
+
+
+// Hands uinput (input_server only), joystick hidraw and joystick event
+// nodes to the session user for clients that missed the uaccess ACL.
+// Nothing else may pass.
+static bool
+input_device_path_allowed(const char* path, bool checkJoystick, pid_t peer)
 {
 	if (path == NULL)
 		return false;
 
 	if (strcmp(path, "/dev/uinput") == 0)
-		return true;
+		return peer_is_input_server(peer);
 
 	size_t len = strlen(path);
 	if (strncmp(path, "/dev/hidraw", 11) == 0) {
@@ -1600,7 +1683,7 @@ input_device_path_allowed(const char* path, bool checkJoystick)
 			if (path[i] < '0' || path[i] > '9')
 				return false;
 		}
-		return len > 11;
+		return len > 11 && hidraw_is_joystick(path);
 	}
 
 	if (strncmp(path, "/dev/input/event", 16) != 0)
@@ -1667,7 +1750,7 @@ handle_input_open(int client)
 		return;
 	}
 
-	if (!input_device_path_allowed(path, true)) {
+	if (!input_device_path_allowed(path, true, cred.pid)) {
 		char deny = 'E';
 		send(client, &deny, 1, MSG_NOSIGNAL);
 		return;
