@@ -13,6 +13,10 @@ extern "C" {
 // Terminal with gdb by default.
 void __set_gui_app(bool gui);
 
+// Prebuilds the crash launch; the fault handler then allocates nothing.
+void __prepare_fault_launch();
+void __fault_launch(int sig, void* address);
+
 #ifdef __cplusplus
 }
 #endif

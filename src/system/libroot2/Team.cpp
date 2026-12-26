@@ -30,6 +30,8 @@
 #include <set>
 #include <string>
 
+#include <DebuggerPrivate.h>
+
 #include "KernelDebug.h"
 #include "syscalls.h"
 #include "exec_status.h"
@@ -169,33 +171,10 @@ OpenNexusDevices()
 }
 
 
-static const char*
-signal_to_msg(int sig)
-{
-	switch (sig) {
-		case SIGSEGV:
-			return "Segmentation Violation";
-		case SIGBUS:
-			return "Bus Error";
-		case SIGFPE:
-			return "Floating Point Exception";
-		case SIGILL:
-			return "Illegal Instruction";
-		case SIGABRT:
-			return "Abort";
-		case SIGTRAP:
-			return "Breakpoint/Trap";
-
-		default:
-			return "Unknown Signal";
-	}
-}
-
-
 void
-fault_handler(int sig, siginfo_t* /*info*/, void* /*context*/)
+fault_handler(int sig, siginfo_t* info, void* /*context*/)
 {
-	debugger(signal_to_msg(sig));
+	__fault_launch(sig, info != NULL ? info->si_addr : NULL);
 }
 
 
@@ -261,6 +240,8 @@ Team::InitTeam()
 		pthread_atfork(&LockDetachedPidsForFork, &UnlockDetachedPidsAfterFork,
 			&Team::ReinitChildAtFork);
 	}
+
+	__prepare_fault_launch();
 
 	struct sigaction sa;
 	memset(&sa, 0, sizeof(sa));
@@ -358,6 +339,8 @@ Team::ReinitChildAtFork()
 	ResetCachedThreadId();
 
 	TRACE("ReinitChildAtFork()\n");
+
+	__prepare_fault_launch();
 
 	__gCPUCount = BKernelPrivate::Team::GetCPUCount();
 	__gUmask = BKernelPrivate::Team::GetUmask();

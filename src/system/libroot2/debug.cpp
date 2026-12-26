@@ -17,7 +17,9 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <stdio.h>
+#include <signal.h>
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -32,6 +34,7 @@ bool _rtDebugFlag = true;
 #endif
 
 extern "C" char* program_invocation_short_name;
+extern char** environ;
 
 static bool sGUIApp = false;
 
@@ -339,7 +342,228 @@ OpenTerminal(bool restartsOnClose = false, const char* record = NULL)
 }
 
 
+// Everything the fault handler needs is built at init: the handler may run
+// with the heap locked or corrupted, so it only uses write/fork/execve.
+static struct {
+	bool		ready;
+	bool		terminalMode;
+	char		terminal[64];
+	char		gdbPath[1024];
+	char		pid[16];
+	char		title[160];
+	char		banner[320];
+	char*		argv[12];
+	enum { kNone, kTerminal, kGdb, kWait, kCore } action;
+	bool		supervised;
+	char		recordPath[4096];
+	char		recordName[96];
+	char*		gdbArgv[6];
+	void*		frames[64];
+} sFaultLaunch;
+
+
+static void
+FaultWrite(const char* text, size_t length)
+{
+	ssize_t written = write(STDERR_FILENO, text, length);
+	(void)written;
+}
+
+
+static void
+FaultWriteFd(int fd, const char* text)
+{
+	ssize_t written = write(fd, text, strlen(text));
+	(void)written;
+}
+
+
+static void
+FaultWriteString(const char* text)
+{
+	FaultWrite(text, strlen(text));
+}
+
+
+static void
+FaultUtoa(unsigned long value, int base, char* out)
+{
+	char tmp[24];
+	int n = 0;
+	do {
+		tmp[n++] = "0123456789abcdef"[value % base];
+		value /= base;
+	} while (value != 0 && n < 22);
+	int i = 0;
+	while (n > 0)
+		out[i++] = tmp[--n];
+	out[i] = '\0';
+}
+
+
 } // namespace BKernelPrivate
+
+
+void
+__prepare_fault_launch()
+{
+	using BKernelPrivate::sFaultLaunch;
+	sFaultLaunch.ready = false;
+
+	const char* name = program_invocation_short_name;
+	if (name == NULL || *name == '\0')
+		name = "app";
+
+	const bool supervised = BKernelPrivate::IsSupervised();
+	const char* action = getenv("VOS_DEBUGGER_ACTION");
+	sFaultLaunch.terminalMode = supervised
+		? getenv("VOS_CRASH_WINDOW") != NULL
+		: (action != NULL && strcmp(action, "terminal") == 0);
+	sFaultLaunch.supervised = supervised;
+	sFaultLaunch.action = sFaultLaunch.kNone;
+	sFaultLaunch.recordPath[0] = '\0';
+	if (!supervised && action != NULL) {
+		if (strcmp(action, "gdb") == 0)
+			sFaultLaunch.action = sFaultLaunch.kGdb;
+		else if (strcmp(action, "wait") == 0)
+			sFaultLaunch.action = sFaultLaunch.kWait;
+		else if (strcmp(action, "core") == 0)
+			sFaultLaunch.action = sFaultLaunch.kCore;
+	}
+	if (supervised) {
+		// Load libgcc's unwinder now; the handler must not.
+		backtrace(sFaultLaunch.frames, 64);
+		char dir[3072];
+		if (BKernelPrivate::CrashDirectory(dir, sizeof(dir))) {
+			snprintf(sFaultLaunch.recordPath, sizeof(sFaultLaunch.recordPath),
+				"%s/%s-%d.txt", dir, name, (int)getpid());
+		}
+		snprintf(sFaultLaunch.recordName, sizeof(sFaultLaunch.recordName),
+			"%s", name);
+	}
+	if (!BKernelPrivate::FindInPath("gdb", sFaultLaunch.gdbPath,
+			sizeof(sFaultLaunch.gdbPath))) {
+		return;
+	}
+
+	snprintf(sFaultLaunch.pid, sizeof(sFaultLaunch.pid), "%d", (int)getpid());
+	snprintf(sFaultLaunch.title, sizeof(sFaultLaunch.title), "%s crashed",
+		name);
+	snprintf(sFaultLaunch.banner, sizeof(sFaultLaunch.banner), supervised
+		? "echo %s crashed. It restarts when you close this window.\\n\\n"
+		: "echo %s crashed.\\n\\n", name);
+	snprintf(sFaultLaunch.terminal, sizeof(sFaultLaunch.terminal),
+		"/system/apps/Terminal");
+
+	int i = 0;
+	char** argv = sFaultLaunch.argv;
+	argv[i++] = (char*)"Terminal";
+	argv[i++] = (char*)"-t";
+	argv[i++] = sFaultLaunch.title;
+	argv[i++] = sFaultLaunch.gdbPath;
+	argv[i++] = (char*)"-p";
+	argv[i++] = sFaultLaunch.pid;
+	argv[i++] = (char*)"-ex";
+	argv[i++] = sFaultLaunch.banner;
+	argv[i++] = (char*)"-ex";
+	argv[i++] = (char*)"thread apply all bt";
+	argv[i++] = NULL;
+	sFaultLaunch.ready = true;
+
+	char** g = sFaultLaunch.gdbArgv;
+	g[0] = (char*)"gdb";
+	g[1] = (char*)"-p";
+	g[2] = sFaultLaunch.pid;
+	g[3] = NULL;
+}
+
+
+void
+__fault_launch(int sig, void* address)
+{
+	using namespace BKernelPrivate;
+
+	char number[24];
+	FaultWriteString("\n*** Fatal signal ");
+	FaultUtoa(sig, 10, number);
+	FaultWriteString(number);
+	FaultWriteString(", fault address 0x");
+	FaultUtoa((unsigned long)address, 16, number);
+	FaultWriteString(number);
+	FaultWriteString(", pid ");
+	FaultUtoa((unsigned long)getpid(), 10, number);
+	FaultWriteString(number);
+	FaultWriteString("\n");
+
+	if (sFaultLaunch.supervised && sFaultLaunch.recordPath[0] != '\0') {
+		int fd = open(sFaultLaunch.recordPath,
+			O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+		if (fd >= 0) {
+			FaultWriteFd(fd, sFaultLaunch.recordName);
+			FaultWriteFd(fd, " (pid ");
+			FaultUtoa((unsigned long)getpid(), 10, number);
+			FaultWriteFd(fd, number);
+			FaultWriteFd(fd, ") crashed: signal ");
+			FaultUtoa(sig, 10, number);
+			FaultWriteFd(fd, number);
+			FaultWriteFd(fd, " at 0x");
+			FaultUtoa((unsigned long)address, 16, number);
+			FaultWriteFd(fd, number);
+			FaultWriteFd(fd, "\n");
+			int count = backtrace(sFaultLaunch.frames, 64);
+			backtrace_symbols_fd(sFaultLaunch.frames, count, fd);
+			close(fd);
+		}
+	}
+
+	if (sFaultLaunch.action == sFaultLaunch.kWait) {
+		FaultWriteString("Waiting for debugger. Attach with: gdb -p ");
+		FaultWriteString(sFaultLaunch.pid);
+		FaultWriteString("\n");
+		for (;;)
+			pause();
+	}
+
+	if (sFaultLaunch.action == sFaultLaunch.kGdb && sFaultLaunch.ready) {
+		prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+		long child = syscall(SYS_fork);
+		if (child == 0) {
+			execve(sFaultLaunch.gdbPath, sFaultLaunch.gdbArgv, environ);
+			_exit(127);
+		}
+		if (child > 0) {
+			int status;
+			while (waitpid((pid_t)child, &status, 0) < 0 && errno == EINTR)
+				;
+		}
+	} else if (sFaultLaunch.ready && sFaultLaunch.action != sFaultLaunch.kCore
+			&& (sFaultLaunch.terminalMode || sGUIApp)) {
+		prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+		// A raw fork skips the atfork handlers, which could deadlock here.
+		long child = syscall(SYS_fork);
+		if (child == 0) {
+			sigset_t none;
+			sigemptyset(&none);
+			sigprocmask(SIG_SETMASK, &none, NULL);
+			execve(sFaultLaunch.terminal, sFaultLaunch.argv, environ);
+			_exit(127);
+		}
+		if (child > 0) {
+			// gdb needs this process alive until its window closes.
+			struct timespec tick = { 0, 50 * 1000 * 1000 };
+			for (int i = 0; i < 24 * 3600 * 20; i++) {
+				int status;
+				pid_t result = waitpid((pid_t)child, &status, WNOHANG);
+				if (result != 0 && !(result < 0 && errno == EINTR))
+					break;
+				nanosleep(&tick, NULL);
+			}
+		}
+	}
+
+	signal(sig, SIG_DFL);
+	raise(sig);
+}
 
 
 void
