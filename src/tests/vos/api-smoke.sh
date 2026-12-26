@@ -87,6 +87,7 @@ record() {
 		SKIP) SKIP=$((SKIP+1)); [ "$VERBOSE" -eq 1 ] && echo "  SKIP  $name  $detail" ;;
 		GAP)  GAP=$((GAP+1)); [ "$VERBOSE" -eq 1 ] && echo "  GAP   $name  $detail" ;;
 	esac
+	return 0
 }
 
 have() {
@@ -215,8 +216,12 @@ run_volume() {
 		record SKIP volume/isvolume "binary missing"
 	fi
 
-	if have driveinfo; then
-		driveinfo >/dev/null 2>&1 \
+	local disk
+	disk="$(findmnt -no SOURCE /)"
+	if have driveinfo && [ ! -r "$disk" ]; then
+		record SKIP volume/driveinfo "$disk not readable"
+	elif have driveinfo; then
+		driveinfo "$disk" >/dev/null 2>&1 \
 			&& record PASS volume/driveinfo \
 			|| record FAIL volume/driveinfo "non-zero exit"
 	else
@@ -417,7 +422,7 @@ run_query() {
 
 	# Trivial predicate. Pre-G1: query exits non-zero with B_NOT_SUPPORTED.
 	local out rc
-	out="$(query "name=*" 2>&1)"
+	out="$(query -v / 'name=="*.sh"' 2>&1)"
 	rc=$?
 	if [ $rc -eq 0 ] && [ -n "$out" ]; then
 		# G1 fixed — actual results.
@@ -438,7 +443,8 @@ run_trash() {
 		return
 	fi
 
-	local f="$TMPDIR/trash-target"
+	# tmpfs has no trash; use the home volume.
+	local f="$HOME/.vitruvian-smoke-trash-target"
 	echo content > "$f"
 
 	# Move to trash.
@@ -468,7 +474,7 @@ run_roster() {
 
 	if have version; then
 		local v
-		v="$(version 2>/dev/null)"
+		v="$(version /system/Deskbar 2>/dev/null)"
 		[ -n "$v" ] \
 			&& record PASS roster/version "$v" \
 			|| record FAIL roster/version "empty"
