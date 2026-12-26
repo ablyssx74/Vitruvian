@@ -382,7 +382,12 @@ BWindowScreen::SetSpace(uint32 space)
 bool
 BWindowScreen::CanControlFrameBuffer()
 {
-	return (fCardInfo.flags & B_FRAME_BUFFER_CONTROL) != 0;
+	if ((fCardInfo.flags & B_FRAME_BUFFER_CONTROL) == 0
+		|| fGetAccelerantHook == NULL) {
+		return false;
+	}
+	// Panning needs the accelerant hook.
+	return fGetAccelerantHook(B_MOVE_DISPLAY, NULL) != NULL;
 }
 
 
@@ -412,16 +417,20 @@ status_t
 BWindowScreen::MoveDisplayArea(int32 x, int32 y)
 {
 	CALLED();
+	if (fGetAccelerantHook == NULL)
+		return B_NOT_SUPPORTED;
 	move_display_area moveDisplayArea
 		= (move_display_area)fGetAccelerantHook(B_MOVE_DISPLAY, NULL);
-	if (moveDisplayArea && moveDisplayArea((int16)x, (int16)y) == B_OK) {
-		fFrameBufferInfo.display_x = x;
-		fFrameBufferInfo.display_y = y;
-		fDisplayMode->h_display_start = x;
-		fDisplayMode->v_display_start = y;
-		return B_OK;
-	}
-	return B_ERROR;
+	if (moveDisplayArea == NULL)
+		return B_NOT_SUPPORTED;
+	status_t status = moveDisplayArea((int16)x, (int16)y);
+	if (status != B_OK)
+		return status;
+	fFrameBufferInfo.display_x = x;
+	fFrameBufferInfo.display_y = y;
+	fDisplayMode->h_display_start = x;
+	fDisplayMode->v_display_start = y;
+	return B_OK;
 }
 
 
