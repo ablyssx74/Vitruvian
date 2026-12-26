@@ -2412,11 +2412,41 @@ resolve_session_cgroup()
 }
 
 
+// True when the process lives in the given cgroup.
+static bool
+process_in_cgroup(pid_t pid, const char* cgroup)
+{
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/%d/cgroup", (int)pid);
+	FILE* f = fopen(path, "r");
+	if (f == NULL)
+		return false;
+
+	char line[PATH_MAX];
+	bool same = false;
+	while (fgets(line, sizeof(line), f) != NULL) {
+		if (strncmp(line, "0::", 3) != 0)
+			continue;
+		size_t len = strlen(line);
+		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+			line[--len] = '\0';
+		same = strcmp(line + 3, cgroup) == 0;
+		break;
+	}
+	fclose(f);
+	return same;
+}
+
+
 static void
 kill_session_cgroup()
 {
 	resolve_session_cgroup();
-	if (sSessionCgroup[0] != '/')
+	if (sSessionCgroup[0] != '/' || strcmp(sSessionCgroup, "/") == 0)
+		return;
+
+	// A cgroup shared with the launching janus is not ours to sweep.
+	if (process_in_cgroup(getppid(), sSessionCgroup))
 		return;
 
 	char procsPath[PATH_MAX + 64];
