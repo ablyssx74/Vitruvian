@@ -559,7 +559,7 @@ fs_close_attr(int fd)
 				if (got < 0) {
 					status = -errno;
 				} else {
-					fs_remove_attr(entry.nodeFd, entry.name);
+					// A write at 0 replaces the whole value in one setxattr.
 					ssize_t written = fs_write_attr(entry.nodeFd, entry.name,
 						entry.type, 0, buffer.Get(), got);
 					if (written < 0)
