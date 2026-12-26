@@ -139,7 +139,7 @@ UpScrollArrow::Draw(BRect updateRect)
 		B_DARKEN_1_TINT));
 
 	if (IsEnabled())
-		SetHighColor(0, 0, 0);
+		SetHighUIColor(B_MENU_ITEM_TEXT_COLOR);
 	else {
 		SetHighColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR),
 			B_DARKEN_2_TINT));
@@ -206,7 +206,7 @@ DownScrollArrow::Draw(BRect updateRect)
 		B_DARKEN_1_TINT));
 
 	if (IsEnabled())
-		SetHighColor(0, 0, 0);
+		SetHighUIColor(B_MENU_ITEM_TEXT_COLOR);
 	else {
 		SetHighColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR),
 			B_DARKEN_2_TINT));
@@ -274,7 +274,7 @@ LeftScrollArrow::Draw(BRect updateRect)
 	SetLowColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 
 	if (IsEnabled())
-		SetHighColor(0, 0, 0);
+		SetHighUIColor(B_MENU_ITEM_TEXT_COLOR);
 	else {
 		SetHighColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR),
 			B_DARKEN_2_TINT));
@@ -340,7 +340,7 @@ RightScrollArrow::Draw(BRect updateRect)
 	SetLowColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 
 	if (IsEnabled())
-		SetHighColor(0, 0, 0);
+		SetHighUIColor(B_MENU_ITEM_TEXT_COLOR);
 	else {
 		SetHighColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR),
 			B_DARKEN_2_TINT));

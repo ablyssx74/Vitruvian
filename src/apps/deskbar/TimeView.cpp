@@ -511,6 +511,7 @@ TTimeView::ShowTimeOptions(BPoint point)
 	menu->SetTargetForItems(this);
 	// Changed to accept screen coord system point;
 	// not constrained to this view now
+	menu->SetAsyncAutoDestruct(true);
 	menu->Go(point, true, true, BRect(point.x - 4, point.y - 4,
 		point.x + 4, point.y +4), true);
 }

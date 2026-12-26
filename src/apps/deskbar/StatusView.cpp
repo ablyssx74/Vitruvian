@@ -439,6 +439,7 @@ TReplicantTray::ShowReplicantMenu(BPoint point)
 		menu->AddItem(item);
 		menu->SetTargetForItems(this);
 		BPoint where = ConvertToScreen(point);
+		menu->SetAsyncAutoDestruct(true);
 		menu->Go(where, true, true, BRect(where - BPoint(4, 4),
 			where + BPoint(4, 4)), true);
 	}
