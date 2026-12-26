@@ -40,16 +40,17 @@ extern const char *__progname;
 static const char *kProgramName = __progname;
 
 
-static void
+static int
 copy_indexes(dev_t from, dev_t to, bool verbose)
 {
 	DIR *indexes = fs_open_index_dir(from);
 	if (indexes == NULL) {
 		fprintf(stderr, "%s: Could not read the indexes: %s\n",
 			kProgramName, strerror(errno));
-		return;
+		return 1;
 	}
-	
+
+	int result = 0;
 	if (verbose)
 		puts("Copying indexes:");
 
@@ -63,6 +64,7 @@ copy_indexes(dev_t from, dev_t to, bool verbose)
 		if (fs_stat_index(from, dirent->d_name, &info) != 0) {
 			fprintf(stderr, "%s: Skipped index \"%s\": %s\n",
 				kProgramName, dirent->d_name, strerror(errno));
+			result = 1;
 			continue;
 		}
 
@@ -73,11 +75,13 @@ copy_indexes(dev_t from, dev_t to, bool verbose)
 			}
 			fprintf(stderr, "%s: Could not create index \"%s\": %s\n",
 				kProgramName, dirent->d_name, strerror(errno));
+			result = 1;
 		} else if (verbose)
 			printf("\t%s\n", dirent->d_name);
 	}
 
 	fs_close_index_dir(indexes);
+	return result;
 }
 
 
@@ -170,8 +174,7 @@ main(int argc, char **argv)
 	}
 
 	if (copyFromDevice != B_INVALID_DEV) {
-		copy_indexes(copyFromDevice, device, verbose);
-		return 0;
+		return copy_indexes(copyFromDevice, device, verbose);
 	}
 
 	if (argc - optind == 1) {
@@ -191,8 +194,17 @@ main(int argc, char **argv)
 			indexName, indexTypeName, path.Path());
 	}
 
-	if (fs_create_index(device, indexName, indexType, 0) != 0)
-		fprintf(stderr, "%s: Could not create index: %s\n", kProgramName, strerror(errno));
+	if (fs_create_index(device, indexName, indexType, 0) != 0) {
+		int error = errno;
+		index_info info;
+
+		if (error == EEXIST && fs_stat_index(device, indexName, &info) == 0
+			&& info.type == indexType)
+			return 0;
+		fprintf(stderr, "%s: Could not create index: %s\n", kProgramName,
+			strerror(error));
+		return 1;
+	}
 
 	return 0;
 }
