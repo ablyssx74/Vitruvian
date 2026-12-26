@@ -1,6 +1,6 @@
 #!/bin/sh
 
-BOARD_TYPES="efi-generic raspberry rpi-arm32 rockchip allwinner allwinner-h3 beagle beaglebone nxp amlogic visionfive2 licheerv"
+BOARD_TYPES="efi-generic raspberry rpi-arm32 rockchip rockpro64 pinebook-pro firefly-rk3399 nanopc-t4 nanopi-neo4 roc-pc rock-4se puma-rk3399 rock-4c-plus rk3399-evb allwinner allwinner-h3 allwinner-olinuxino allwinner-olinuxino-emmc allwinner-pine64-lts allwinner-pinebook allwinner-pinephone allwinner-pinetab allwinner-sopine allwinner-teres allwinner-nanopi-neo2 allwinner-nanopi-neo-plus2 allwinner-orangepi-zero-plus2 allwinner-orangepi-one-plus beagle beagleboneai64 beaglebone nxp amlogic qcom mvebu visionfive2 licheerv sifive-unmatched"
 
 board_is_type() {
     case " $BOARD_TYPES " in
@@ -126,6 +126,245 @@ board_config() {
                 dtb_all)        printf 'rockchip' ;;
             esac
             ;;
+        # Every board below is a Debian u-boot-rockchip variant directory
+        # (trixie: u-boot-rockchip 2025.01-3+deb13u1 ships exactly 11 of
+        # them). Variant -> DTB is the dtb file inside the variant dir; the
+        # offsets are the rockchip BootROM layout this package's idbloader
+        # and u-boot.itb expect, as on the rockchip type above.
+        rockpro64)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'Pine64 RockPro64 (RK3399)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                uboot_variant)  printf 'rockpro64-rk3399' ;;
+                spl_blob)       printf 'idbloader.img' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '64' ;;
+                uboot_offset_sectors) printf '16384' ;;
+                extra_pkgs)     printf 'u-boot-rockchip' ;;
+                # v2.1 default (variant env: fdtfile=rockchip/rk3399-
+                # rockpro64.dtb); v2.0 is a separate DTB per flash-kernel db.
+                boot_dtb)       printf 'rockchip/rk3399-rockpro64.dtb' ;;
+                dtb_files)      printf 'rockchip/rk3399-rockpro64.dtb rockchip/rk3399-rockpro64-v2.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        pinebook-pro)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'PINE64 Pinebook Pro (RK3399)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                uboot_variant)  printf 'pinebook-pro-rk3399' ;;
+                spl_blob)       printf 'idbloader.img' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '64' ;;
+                uboot_offset_sectors) printf '16384' ;;
+                extra_pkgs)     printf 'u-boot-rockchip' ;;
+                # /chosen stdout-path serial2:1500000n8 (ttyS2 default).
+                boot_dtb)       printf 'rockchip/rk3399-pinebook-pro.dtb' ;;
+                dtb_files)      printf 'rockchip/rk3399-pinebook-pro.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        firefly-rk3399)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'Firefly-RK3399' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                uboot_variant)  printf 'firefly-rk3399' ;;
+                spl_blob)       printf 'idbloader.img' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '64' ;;
+                uboot_offset_sectors) printf '16384' ;;
+                extra_pkgs)     printf 'u-boot-rockchip' ;;
+                boot_dtb)       printf 'rockchip/rk3399-firefly.dtb' ;;
+                dtb_files)      printf 'rockchip/rk3399-firefly.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        nanopc-t4)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'FriendlyElec NanoPC-T4 (RK3399)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                uboot_variant)  printf 'nanopc-t4-rk3399' ;;
+                spl_blob)       printf 'idbloader.img' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '64' ;;
+                uboot_offset_sectors) printf '16384' ;;
+                extra_pkgs)     printf 'u-boot-rockchip' ;;
+                boot_dtb)       printf 'rockchip/rk3399-nanopc-t4.dtb' ;;
+                dtb_files)      printf 'rockchip/rk3399-nanopc-t4.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        nanopi-neo4)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'FriendlyElec NanoPi NEO4 (RK3399)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                uboot_variant)  printf 'nanopi-neo4-rk3399' ;;
+                spl_blob)       printf 'idbloader.img' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '64' ;;
+                uboot_offset_sectors) printf '16384' ;;
+                extra_pkgs)     printf 'u-boot-rockchip' ;;
+                boot_dtb)       printf 'rockchip/rk3399-nanopi-neo4.dtb' ;;
+                dtb_files)      printf 'rockchip/rk3399-nanopi-neo4.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        roc-pc)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'Firefly ROC-RK3399-PC' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # Boots roc-pc; the -plus/-mezzanine DTBs differ, so the
+                # variant only claims the plain ROC-RK3399-PC.
+                uboot_variant)  printf 'roc-pc-rk3399' ;;
+                spl_blob)       printf 'idbloader.img' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '64' ;;
+                uboot_offset_sectors) printf '16384' ;;
+                extra_pkgs)     printf 'u-boot-rockchip' ;;
+                boot_dtb)       printf 'rockchip/rk3399-roc-pc.dtb' ;;
+                dtb_files)      printf 'rockchip/rk3399-roc-pc.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        rock-4se)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'Radxa ROCK 4SE (RK3399-T)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                uboot_variant)  printf 'rock-4se-rk3399' ;;
+                spl_blob)       printf 'idbloader.img' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '64' ;;
+                uboot_offset_sectors) printf '16384' ;;
+                extra_pkgs)     printf 'u-boot-rockchip' ;;
+                boot_dtb)       printf 'rockchip/rk3399-rock-4se.dtb' ;;
+                dtb_files)      printf 'rockchip/rk3399-rock-4se.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        puma-rk3399)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'Theobroma RK3399-Q7 Haikou evalkit' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                uboot_variant)  printf 'puma-rk3399' ;;
+                spl_blob)       printf 'idbloader.img' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '64' ;;
+                uboot_offset_sectors) printf '16384' ;;
+                extra_pkgs)     printf 'u-boot-rockchip' ;;
+                # stdout-path serial0:115200n8: UART0, not the family default.
+                console)        printf 'ttyS0,115200' ;;
+                boot_dtb)       printf 'rockchip/rk3399-puma-haikou.dtb' ;;
+                dtb_files)      printf 'rockchip/rk3399-puma-haikou.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        # Category B: Debian ships no U-Boot for these two, but Debian's
+        # own machine database (flash-kernel all.db) names them with a DTB
+        # and a boot.scr, i.e. they boot through firmware already on the
+        # board. The image therefore flashes nothing: no boot_dtb pin, so
+        # extlinux's "fdtdir /dtbs/" + the board's own fdtfile pick the DTB.
+        # dd overwrites sectors 0..8192 (4 MiB, no u-boot gap here), which
+        # is where a factory loader on the same medium would sit: write
+        # this image only when the board boots from SPI/eMMC elsewhere.
+        rock-4c-plus)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                # Own-firmware category: same kernel and firmware, but no Debian
+                # U-Boot to flash (bootloader='own-firmware' in this table).
+                # rk3399-evb agrees.
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'Radxa ROCK 4C+ (RK3399, own firmware)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'extlinux' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'own-firmware' ;;
+                uboot_variant)  printf '' ;;
+                spl_blob)       printf '' ;;
+                uboot_blob)     printf '' ;;
+                extra_pkgs)     printf '' ;;
+                dtb_files)      printf 'rockchip/rk3399-rock-4c-plus.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
+        rk3399-evb)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 dosfstools rsync firmware-brcm80211 firmware-realtek firmware-misc-nonfree bluez-firmware' ;;
+                label)          printf 'Rockchip RK3399 EVB (own firmware)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'extlinux' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'own-firmware' ;;
+                uboot_variant)  printf '' ;;
+                spl_blob)       printf '' ;;
+                uboot_blob)     printf '' ;;
+                extra_pkgs)     printf '' ;;
+                # No stdout-path in this DTB: serial console stays the
+                # family default (ttyS2,1500000), unverified.
+                dtb_files)      printf 'rockchip/rk3399-evb.dtb' ;;
+                dtb_all)        printf 'rockchip' ;;
+            esac
+            ;;
         allwinner)
             case "$_field" in
                 arch)           printf 'arm64' ;;
@@ -178,6 +417,330 @@ board_config() {
                 dtb_files)      printf 'sun8i-h2-plus-orangepi-zero.dtb sun8i-h3-orangepi-one.dtb sun8i-h3-orangepi-pc.dtb' ;;
             esac
             ;;
+        allwinner-olinuxino)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync' ;;
+                # Olimex A64-OLinuxino; u-boot-sunxi ships this
+                # variant, its default DTB is the board's own.
+                label)          printf 'Allwinner A64 (Olimex OLinuxino)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'a64-olinuxino' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-a64-olinuxino.dtb' ;;
+            esac
+            ;;
+        allwinner-olinuxino-emmc)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync' ;;
+                # Olimex A64-OLinuxino-eMMC; separate U-Boot
+                # variant from the microSD-only carrier.
+                label)          printf 'Allwinner A64 (Olimex OLinuxino eMMC)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'a64-olinuxino-emmc' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-a64-olinuxino-emmc.dtb' ;;
+            esac
+            ;;
+        allwinner-pine64-lts)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync' ;;
+                # Pine64 LTS (A64/R18); the variant ships the LTS
+                # DTB plus the plain Pine64 one.
+                label)          printf 'Allwinner A64 (Pine64 LTS)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'pine64-lts' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-a64-pine64-lts.dtb' ;;
+            esac
+            ;;
+        allwinner-pinebook)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync firmware-realtek' ;;
+                # Pinebook: DTB enables a Realtek 8723-class SDIO
+                # WiFi + UART BT; firmware-realtek ships both blobs.
+                label)          printf 'Allwinner A64 (Pine64 Pinebook)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'pinebook' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-a64-pinebook.dtb' ;;
+            esac
+            ;;
+        allwinner-pinephone)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync firmware-realtek' ;;
+                # PinePhone: U-Boot's default DTB is the 1.2 one (OF_LIST
+                # 1.1/1.2); ship every revision, fdtfile picks by name.
+                label)          printf 'Allwinner A64 (Pine64 PinePhone)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'pinephone' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-a64-pinephone-1.0.dtb allwinner/sun50i-a64-pinephone-1.1.dtb allwinner/sun50i-a64-pinephone-1.2.dtb' ;;
+            esac
+            ;;
+        allwinner-pinetab)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync' ;;
+                # PineTab: variant loads sun50i-a64-pinetab; the early
+                # adopter panel DTB ships for manual selection.
+                label)          printf 'Allwinner A64 (Pine64 PineTab)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'pinetab' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-a64-pinetab.dtb allwinner/sun50i-a64-pinetab-early-adopter.dtb' ;;
+            esac
+            ;;
+        allwinner-sopine)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync' ;;
+                # SOPINE module on the baseboard; same DTB name as
+                # the Debian variant directory.
+                label)          printf 'Allwinner A64 (Pine64 SOPINE baseboard)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'sopine_baseboard' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-a64-sopine-baseboard.dtb' ;;
+            esac
+            ;;
+        allwinner-teres)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync' ;;
+                # Olimex Teres-I open hardware laptop; DTB has no
+                # wireless node, WiFi is a header option.
+                label)          printf 'Allwinner A64 (Olimex Teres-I)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'teres_i' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-a64-teres-i.dtb' ;;
+            esac
+            ;;
+        allwinner-nanopi-neo2)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync' ;;
+                # NanoPi NEO 2: wired only on the DTB (no SDIO WiFi
+                # node), so no firmware package.
+                label)          printf 'Allwinner H5 (FriendlyARM NanoPi NEO 2)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'nanopi_neo2' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-h5-nanopi-neo2.dtb' ;;
+            esac
+            ;;
+        allwinner-nanopi-neo-plus2)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync firmware-brcm80211' ;;
+                # NEO Plus2: AP6212A SDIO WiFi (brcmfmac), blob in
+                # Debian firmware-brcm80211; UART BT node not in DTB.
+                label)          printf 'Allwinner H5 (FriendlyARM NanoPi NEO Plus2)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'nanopi_neo_plus2' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-h5-nanopi-neo-plus2.dtb' ;;
+            esac
+            ;;
+        allwinner-orangepi-zero-plus2)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync firmware-brcm80211' ;;
+                # Orange Pi Zero Plus2 (H5): AP6212 SDIO WiFi, blob in
+                # Debian firmware-brcm80211; UART BT node not in DTB.
+                label)          printf 'Allwinner H5 (Orange Pi Zero Plus2)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'orangepi_zero_plus2' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-h5-orangepi-zero-plus2.dtb' ;;
+            esac
+            ;;
+        allwinner-orangepi-one-plus)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync' ;;
+                # Orange Pi One Plus: wired only on the DTB, so no
+                # firmware package.
+                label)          printf 'Allwinner H6 (Orange Pi One Plus)' ;;
+                partition_fmt)  printf 'dos' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # sunxi loads one combined blob at 8KiB; no separate stage.
+                # Variant list verified against u-boot-sunxi 2025.01-3+deb13u1.
+                uboot_variant)  printf 'orangepi_one_plus' ;;
+                spl_blob)       printf 'u-boot-sunxi-with-spl.bin' ;;
+                uboot_blob)     printf '' ;;
+                spl_offset_sectors) printf '16' ;;
+                uboot_offset_sectors) printf '0' ;;
+                extra_pkgs)     printf 'u-boot-sunxi' ;;
+                # /chosen stdout-path is serial0 (UART0) at 115200.
+                console)        printf 'ttyS0,115200' ;;
+                # Variant default DTB; fdtfile resolves it through fdtdir.
+                dtb_files)      printf 'allwinner/sun50i-h6-orangepi-one-plus.dtb' ;;
+            esac
+            ;;
         beagle)
             case "$_field" in
                 arch)           printf 'arm64' ;;
@@ -225,6 +788,38 @@ board_config() {
                 # partition then carries every k3 DTB and overlay, not just
                 # the Play's list; boot_dtb still pins this board's DTB.
                 dtb_all)        printf 'ti' ;;
+            esac
+            ;;
+        # Category B (flash-kernel all.db names the machine with DTB +
+        # boot.scr, Kernel-Flavors: arm64): boots through the firmware already
+        # on the board, the image flashes nothing. TI's factory U-Boot sets no
+        # fdtfile we can verify, so the DTB is pinned instead of left to fdtdir.
+        # eMMC (mmc0, non-removable) probes before microSD (mmc1) per the DT
+        # order, so the SD image's root is mmcblk1p2, as on BeaglePlay.
+        beagleboneai64)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                # No DTB wireless/GPU nodes (M.2 Wi-Fi is a card, J721E has no
+                # 3D GPU, MHDP/tidss need no firmware), so no firmware-* package
+                # beyond what the image already carries.
+                packages)       printf 'linux-image-arm64 dosfstools rsync' ;;
+                label)          printf 'BeagleBoard.org BeagleBone AI-64 (J721E)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'extlinux' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'own-firmware' ;;
+                uboot_variant)  printf '' ;;
+                spl_blob)       printf '' ;;
+                uboot_blob)     printf '' ;;
+                extra_pkgs)     printf '' ;;
+                # stdout-path serial2:115200n8 (k3-j721e-beagleboneai64.dtb).
+                console)        printf 'ttyS2,115200' ;;
+                rootdev)        printf '/dev/mmcblk1p2' ;;
+                boot_dtb)       printf 'ti/k3-j721e-beagleboneai64.dtb' ;;
+                dtb_all)        printf 'ti' ;;
+                dtb_files)      printf 'ti/k3-j721e-beagleboneai64.dtb' ;;
             esac
             ;;
         beaglebone)
@@ -356,6 +951,81 @@ board_config() {
                     'amlogic/meson-sm1-s905d3-libretech-cc.dtb amlogic/meson-sm1-sei610.dtb amlogic/meson-sm1-x96-air-gbit.dtb amlogic/meson-sm1-x96-air.dtb ' ;;
             esac
             ;;
+        qcom)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                # u-boot-qcom ships the fastboot-flashable payload
+                # (README.Debian: "fastboot flash boot
+                # /usr/lib/u-boot/dragonboard410c/u-boot.bin"). firmware-atheros
+                # covers the DTB-named radios: apq8096-db820c has
+                # qcom,qca6174-bt + ath10k QCA6174, qcs6490-rb3gen2 has
+                # qcom,wcn6750-wifi (ath11k, ath11k/WCN6750 in
+                # firmware-atheros). The DB410c's own WLAN NV file (DTB
+                # firmware-name qcom/apq8016/WCNSS_qcom_wlan_nv_sbc.bin) is not
+                # in Debian.
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 dosfstools rsync u-boot-qcom firmware-atheros' ;;
+                # DragonBoard 410c/820c and the 96Boards RB3 Gen2 (QCS6490),
+                # the SBC-class boards Debian ships U-Boot variants for.
+                label)          printf 'Qualcomm (DragonBoard 410c/820c, RB3 Gen2)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                # Nothing is flashed at build time: u-boot-qcom's README.Debian
+                # installs U-Boot once from a host with Debian's fastboot
+                # ("fastboot flash boot .../u-boot.bin"), and the running
+                # U-Boot does distro/extlinux boot (all three variants build
+                # with CONFIG_BOOTMETH_EXTLINUX=y, CONFIG_BOOTCOMMAND=run
+                # distro_bootcmd). image.sh's bootloader guard only fires for
+                # bootloader=u-boot, so the image ships kernel+DTB+extlinux.
+                boot_style)     printf 'extlinux' ;;
+                bootloader)     printf 'fastboot-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                # apq8016-sbc DTB: sdhc_1 (mmc0) is non-removable 8-bit eMMC,
+                # sdhc_2 (mmc1) has cd-gpios = the SD slot, so an SD image
+                # roots at mmcblk1p2.
+                rootdev)        printf '/dev/mmcblk1p2' ;;
+                # chosen stdout-path = serial0 -> msm uart; the kernel ships
+                # the ttyMSM console (strings on vmlinuz),
+                # CONFIG_SERIAL_MSM_CONSOLE=y.
+                console)        printf 'ttyMSM0,115200' ;;
+                extra_pkgs)     printf 'u-boot-qcom' ;;
+                # Each Debian variant's fdtfile default selects its own DTB;
+                # ship all three so one SD card serves any of them.
+                dtb_files)      printf 'qcom/apq8016-sbc.dtb qcom/apq8096-db820c.dtb qcom/qcs6490-rb3gen2.dtb' ;;
+            esac
+            ;;
+        mvebu)
+            case "$_field" in
+                arch)           printf 'arm64' ;;
+                creator)        printf 'uboot' ;;
+                # No u-boot-mvebu: its u-boot.bin needs a TF-A wrapper
+                # (README.marvell) and the board already carries U-Boot in SPI.
+                packages)       printf 'linux-image-arm64 linux-headers-arm64 dosfstools rsync' ;;
+                label)          printf 'Marvell (ESPRESSOBin A3720)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'extlinux' ;;
+                # U-Boot is already in the board's SPI NOR (u-boot-mvebu's
+                # README.marvell keeps its env in "SPI or eMMC" and
+                # flash-kernel names all four ESPRESSOBin machines), so the
+                # image only carries kernel+DTB+extlinux. Debian's
+                # u-boot-mvebu u-boot.bin is not flashable standalone -
+                # README.marvell: "should not be used as a stand-alone
+                # image ... the ARM Trusted Firmware build process uses this
+                # image to generate the flash image" - so bootloader stays
+                # off "u-boot" and no Debian bootloader package is installed.
+                bootloader)     printf 'spi-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                # chosen stdout-path = serial0:115200n8 (armada-3700-uart),
+                # CONFIG_SERIAL_MVEBU_CONSOLE=y.
+                console)        printf 'ttyS0,115200' ;;
+                extra_pkgs)     printf '' ;;
+                # The four ESPRESSOBin DTBs (v5/v7, SD/eMMC): the Debian
+                # U-Boot variant embeds an fdtfile default for each of them
+                # (strings on u-boot.bin).
+                dtb_files)      printf 'marvell/armada-3720-espressobin.dtb marvell/armada-3720-espressobin-emmc.dtb marvell/armada-3720-espressobin-v7.dtb marvell/armada-3720-espressobin-v7-emmc.dtb' ;;
+            esac
+            ;;
         visionfive2)
             case "$_field" in
                 arch)           printf 'riscv64' ;;
@@ -411,6 +1081,36 @@ board_config() {
                 console)        printf 'ttyS0,115200' ;;
                 boot_dtb)       printf 'allwinner/sun20i-d1-lichee-rv.dtb' ;;
                 dtb_files)      printf 'allwinner/sun20i-d1-lichee-rv.dtb' ;;
+            esac
+            ;;
+        sifive-unmatched)
+            case "$_field" in
+                arch)           printf 'riscv64' ;;
+                creator)        printf 'uboot' ;;
+                # Unmatched has no wireless radio, so no firmware-* package is
+                # needed; the SPL/u-boot.itb chain comes from u-boot-sifive.
+                packages)       printf 'linux-image-riscv64 linux-headers-riscv64 u-boot-sifive dosfstools rsync' ;;
+                label)          printf 'SiFive HiFive Unmatched (FU740)' ;;
+                partition_fmt)  printf 'gpt' ;;
+                boot_style)     printf 'spl-uboot' ;;
+                boot_size_mb)   printf '512' ;;
+                root_fs)        printf 'ext4' ;;
+                bootloader)     printf 'u-boot' ;;
+                # README.Debian of u-boot-sifive: dd u-boot-spl.bin at
+                # bs=4096 seek=5 (sector 40) and u-boot.itb at bs=4096
+                # seek=261 (sector 2088), both below the 16 MiB partition
+                # start, raw on the SD card (MSEL dip switches 1011).
+                uboot_variant)  printf 'sifive_unmatched' ;;
+                spl_blob)       printf 'u-boot-spl.bin' ;;
+                uboot_blob)     printf 'u-boot.itb' ;;
+                spl_offset_sectors) printf '40' ;;
+                uboot_offset_sectors) printf '2088' ;;
+                extra_pkgs)     printf 'u-boot-sifive' ;;
+                # serial0 = serial@10010000 (dtb aliases); SiFive UART at
+                # 115200, same default the Debian package doc boots with.
+                console)        printf 'ttyS0,115200' ;;
+                boot_dtb)       printf 'sifive/hifive-unmatched-a00.dtb' ;;
+                dtb_files)      printf 'sifive/hifive-unmatched-a00.dtb' ;;
             esac
             ;;
     esac
