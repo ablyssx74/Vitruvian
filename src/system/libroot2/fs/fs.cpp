@@ -203,16 +203,15 @@ _kern_open_dir(int fd, const char* path)
 	if (fd < 0)
 		fd = AT_FDCWD;
 
-	int flags = O_DIRECTORY;
+	int flags = O_DIRECTORY | O_CLOEXEC;
 
-	if (path == NULL || path[0] == '\0') {
-		flags |= AT_EMPTY_PATH;
-		path = "";
-	}
+	bool fdOnly = path == NULL || path[0] == '\0';
+	if (fdOnly)
+		path = ".";
 
 	int ret = openat(fd, path, flags);
 	if (ret < 0) {
-		if (errno == ENOTDIR && path != NULL && path[0] != '\0') {
+		if (errno == ENOTDIR && !fdOnly) {
 			// Distinguish: does the path itself exist as a non-dir
 			// (B_NOT_A_DIRECTORY) or does a path component block traversal
 			// (B_ENTRY_NOT_FOUND)?
@@ -620,9 +619,21 @@ _kern_write_stat(int fd, const char* path, bool traverseLink,
 		}
 	}
 
-	if (statMask & B_STAT_SIZE && S_ISREG(st->st_mode)) {
-		if (ftruncate64(fd, st->st_size) < 0)
-			return vos_status_from_errno(errno);
+	if (statMask & B_STAT_SIZE) {
+		if (path == NULL) {
+			if (ftruncate64(fd, st->st_size) < 0)
+				return vos_status_from_errno(errno);
+		} else {
+			int fileFd = openat(fd, path, O_WRONLY | O_CLOEXEC
+				| (traverseLink ? 0 : O_NOFOLLOW));
+			if (fileFd < 0)
+				return vos_status_from_errno(errno);
+			int result = ftruncate64(fileFd, st->st_size);
+			int error = errno;
+			close(fileFd);
+			if (result < 0)
+				return vos_status_from_errno(error);
+		}
 	}
 
 	// Linux has no userspace API to set the inode birth time (btime). statx
