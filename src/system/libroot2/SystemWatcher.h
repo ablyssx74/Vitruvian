@@ -34,6 +34,8 @@ public:
 	static status_t				RemoveListener(int32 object, uint32 flags,
 									port_id port, int32 token);
 
+	static void					ChildAfterFork();
+
 private:
 								SystemWatcher();
 

@@ -18,7 +18,9 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <memory>
 #include <mutex>
+#include <pthread.h>
 #include <thread>
 
 #include <util/KMessage.h>
@@ -60,19 +62,37 @@ static constexpr uint32 WATCH_DISK_ADD = 0x1;
 static constexpr uint32 WATCH_DISK_REMOVE = 0x2;
 
 static std::mutex gWatchLock;
-static std::atomic<bool> gWatchThreadRunning{false};
-static std::atomic<bool> gWatcherExitRequested{false};
+
+// One context per watcher thread: a stop request for an old thread cannot be
+// cancelled by a later start.
+struct WatchContext {
+	std::atomic<bool>	exitRequested{false};
+	int					wakeFd;
+
+	WatchContext()
+		:
+		wakeFd(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK))
+	{
+	}
+
+	~WatchContext()
+	{
+		if (wakeFd >= 0)
+			close(wakeFd);
+	}
+
+	void RequestExit()
+	{
+		exitRequested = true;
+		if (wakeFd >= 0)
+			eventfd_write(wakeFd, 1);
+	}
+};
+
+// Guarded by gWatchLock.
+static bool gWatchThreadRunning = false;
 static std::thread gWatchThread;
-static int gWakeFd = -1;
-
-
-static void
-wake_watcher()
-{
-	gWatcherExitRequested = true;
-	if (gWakeFd >= 0)
-		eventfd_write(gWakeFd, 1);
-}
+static std::shared_ptr<WatchContext> gWatchContext;
 
 
 static struct udev_monitor*
@@ -137,7 +157,9 @@ send_device_notification(port_id port, uint32 token, uint32 opcode, dev_t device
 	}
 	message.SetDeliveryInfo(token, port, -1, find_thread(NULL));
 
-	write_port(port, kPortMessageCode, message.Buffer(), message.ContentSize());
+	// A full listener port must not stall the watcher: drop the event.
+	write_port_etc(port, kPortMessageCode, message.Buffer(),
+		message.ContentSize(), B_RELATIVE_TIMEOUT, 0);
 }
 
 
@@ -162,7 +184,9 @@ send_disk_device_notification(port_id port, uint32 token, uint32 event,
 	message.AddUInt64("partition_id", deviceId);
 	message.SetDeliveryInfo(token, port, -1, find_thread(NULL));
 
-	write_port(port, kPortMessageCode, message.Buffer(), message.ContentSize());
+	// A full listener port must not stall the watcher: drop the event.
+	write_port_etc(port, kPortMessageCode, message.Buffer(),
+		message.ContentSize(), B_RELATIVE_TIMEOUT, 0);
 }
 
 
@@ -224,7 +248,7 @@ dispatch_mount_changes(const std::set<dev_t>& prev, const std::set<dev_t>& curr)
 
 
 static void
-udev_thread_func()
+udev_thread_func(std::shared_ptr<WatchContext> context)
 {
 	struct udev_monitor* udevMonitor = nullptr;
 	{
@@ -238,7 +262,9 @@ udev_thread_func()
 
 	std::set<dev_t> mountSnapshot = snapshot_mounts();
 
-	while (!gWatcherExitRequested) {
+	const int wakeFd = context->wakeFd;
+
+	while (!context->exitRequested) {
 		struct pollfd pfds[3];
 		int nfds = 0;
 
@@ -261,14 +287,14 @@ udev_thread_func()
 			continue;
 		}
 
-		if (gWakeFd >= 0) {
-			pfds[nfds].fd = gWakeFd;
+		if (wakeFd >= 0) {
+			pfds[nfds].fd = wakeFd;
 			pfds[nfds].events = POLLIN;
 			pfds[nfds].revents = 0;
 			nfds++;
 		}
 
-		int ret = poll(pfds, nfds, gWakeFd >= 0 ? -1 : 500);
+		int ret = poll(pfds, nfds, wakeFd >= 0 ? -1 : 500);
 		if (ret < 0) {
 			if (errno == EINTR)
 				continue;
@@ -341,29 +367,37 @@ udev_thread_func()
 		std::lock_guard<std::mutex> guard(gWatchLock);
 		udev_monitor_unref(udevMonitor);
 	}
-	gWatchThreadRunning = false;
+
+	std::lock_guard<std::mutex> guard(gWatchLock);
+	if (gWatchContext == context)
+		gWatchThreadRunning = false;
 }
 
 
 static void
 start_thread()
 {
-	{
-		std::lock_guard<std::mutex> guard(gWatchLock);
-		if (gWatchThreadRunning)
-			return;
-		if (gWakeFd < 0)
-			gWakeFd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-		if (!gMountWatchers.empty() || !gVolumeWatchers.empty() || !gDiskWatchers.empty()) {
-			gWatcherExitRequested = false;
-			if (gWakeFd >= 0) {
-				eventfd_t drain;
-				eventfd_read(gWakeFd, &drain);
-			}
-			gWatchThread = std::thread(udev_thread_func);
-			gWatchThreadRunning = true;
-		}
+	std::lock_guard<std::mutex> guard(gWatchLock);
+	if (gWatchThreadRunning)
+		return;
+	if (gMountWatchers.empty() && gVolumeWatchers.empty()
+			&& gDiskWatchers.empty()) {
+		return;
 	}
+
+	// A thread that left on a poll error is finished with the lock; reap it
+	// before the handle is reused.
+	if (gWatchThread.joinable())
+		gWatchThread.join();
+
+	auto context = std::make_shared<WatchContext>();
+	try {
+		gWatchThread = std::thread(udev_thread_func, context);
+	} catch (...) {
+		return;
+	}
+	gWatchContext = context;
+	gWatchThreadRunning = true;
 }
 
 
@@ -377,10 +411,9 @@ stop_thread()
 			return;
 
 		if (gMountWatchers.empty() && gVolumeWatchers.empty() && gDiskWatchers.empty()) {
-			wake_watcher();
-			if (gWatchThread.joinable())
-				threadToJoin = std::move(gWatchThread);
-
+			gWatchContext->RequestExit();
+			gWatchContext.reset();
+			threadToJoin = std::move(gWatchThread);
 			gWatchThreadRunning = false;
 		}
 	}
@@ -476,9 +509,38 @@ __attribute__((destructor))
 static void
 disk_monitor_cleanup()
 {
-	wake_watcher();
-	if (gWatchThread.joinable())
-		gWatchThread.join();
+	std::thread threadToJoin;
+	{
+		std::lock_guard<std::mutex> guard(gWatchLock);
+		if (gWatchContext)
+			gWatchContext->RequestExit();
+		threadToJoin = std::move(gWatchThread);
+	}
+	if (threadToJoin.joinable())
+		threadToJoin.join();
+}
+
+
+// The watcher thread does not exist in the child: forget it and the
+// registrations that belonged to the parent.
+static void
+disk_monitor_child_after_fork()
+{
+	new (&gWatchLock) std::mutex();
+	new (&gWatchThread) std::thread();
+	gWatchContext.reset();
+	gWatchThreadRunning = false;
+	gMountWatchers.clear();
+	gVolumeWatchers.clear();
+	gDiskWatchers.clear();
+}
+
+
+__attribute__((constructor))
+static void
+disk_monitor_init()
+{
+	pthread_atfork(NULL, NULL, &disk_monitor_child_after_fork);
 }
 
 

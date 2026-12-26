@@ -9,6 +9,9 @@
 
 #include <linux/connector.h>
 #include <errno.h>
+#include <mutex>
+#include <new>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +27,33 @@ namespace BKernelPrivate {
 
 
 SystemWatcher* SystemWatcher::fInstance = NULL;
+static std::once_flag sInstanceOnce;
+
+
+// The receiver thread does not exist in the child, and the listeners belong
+// to the parent.
+static void
+system_watcher_child_after_fork()
+{
+	SystemWatcher::ChildAfterFork();
+}
+
+
+void
+SystemWatcher::ChildAfterFork()
+{
+	if (fInstance == NULL)
+		return;
+
+	new (&fInstance->fLock) BLocker();
+	fInstance->fListeners.MakeEmpty(false);
+	fInstance->fRunning = false;
+	if (fInstance->fSocket > 0) {
+		close(fInstance->fSocket);
+		fInstance->fSocket = 0;
+	}
+	fInstance->fBuf = NULL;
+}
 
 
 SystemWatcher::SystemWatcher()
@@ -133,6 +163,11 @@ SystemWatcher::WatchTask()
 
 		ssize_t count = recvfrom(fSocket, fBuf, CONNECTOR_MAX_MSG_SIZE,
 			0, (struct sockaddr*)&fAddr, &len);
+		if (count < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
 
 		if (fAddr.nl_pid == 0) {
 			struct nlmsghdr* header = fBuf;
@@ -153,8 +188,12 @@ SystemWatcher::WatchTask()
 		}
 	}
 
+	AutoLocker<BLocker> _(&fLock);
 	close(fSocket);
 	free(fBuf);
+	fSocket = 0;
+	fBuf = NULL;
+	fRunning = false;
 }
 
 
@@ -248,8 +287,10 @@ SystemWatcher::Notify(uint32 flags, uint32 what, uint32 thread)
 
 			// The message code is defined locally, not in a shared private header.
 			int32 kPortMessageCode = 'pjpp';
-			write_port(fListeners.ItemAt(i)->port,
-				kPortMessageCode, message.Buffer(), message.ContentSize());
+			// A full listener port must not stall every other listener.
+			write_port_etc(fListeners.ItemAt(i)->port,
+				kPortMessageCode, message.Buffer(), message.ContentSize(),
+				B_RELATIVE_TIMEOUT, 0);
 		}
 	}
 }
@@ -259,8 +300,10 @@ status_t
 SystemWatcher::AddListener(int32 object, uint32 flags,
 	port_id port, int32 token)
 {
-	if (fInstance == NULL)
+	std::call_once(sInstanceOnce, []() {
 		fInstance = new SystemWatcher();
+		pthread_atfork(NULL, NULL, &system_watcher_child_after_fork);
+	});
 
 	AutoLocker<BLocker> _(&fInstance->fLock);
 
@@ -270,10 +313,16 @@ SystemWatcher::AddListener(int32 object, uint32 flags,
 			return err;
 	}
 
-	bool ret = fInstance->fListeners.AddItem(
-		new WatchListener{object, flags, port, token});
+	WatchListener* listener = new(std::nothrow) WatchListener{object, flags,
+		port, token};
+	if (listener == NULL)
+		return B_NO_MEMORY;
+	if (!fInstance->fListeners.AddItem(listener)) {
+		delete listener;
+		return B_ERROR;
+	}
 
-	return ret ? B_OK : B_ERROR;
+	return B_OK;
 }
 
 
@@ -281,16 +330,19 @@ status_t
 SystemWatcher::RemoveListener(int32 object, uint32 flags,
 	port_id port, int32 token)
 {
-	if (fInstance == NULL || !fInstance->IsRunning())
+	if (fInstance == NULL)
 		return B_NO_INIT;
 
 	AutoLocker<BLocker> _(&fInstance->fLock);
+	if (!fInstance->IsRunning())
+		return B_NO_INIT;
 
 	for (int i = 0; i < fInstance->fListeners.CountItems(); i++) {
 		WatchListener* elem = fInstance->fListeners.ItemAt(i);
 		if (elem->object == object && elem->flags == flags
 				&& elem->port == port && elem->token == token) {
 			fInstance->fListeners.RemoveItem(elem);
+			delete elem;
 			return B_OK;
 		}
 	}
