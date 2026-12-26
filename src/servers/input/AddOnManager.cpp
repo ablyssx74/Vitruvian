@@ -38,6 +38,7 @@
 
 
 static const uint32 kMsgRetryPendingDevices = 'ispd';
+static const bigtime_t kDeskbarTimeout = 1000000;
 
 
 #undef TRACE
@@ -742,7 +743,8 @@ AddOnManager::_LoadReplicant() const
 
 	BMessage reply;
 
-	if (to.SendMessage(&request, &reply) == B_OK
+	if (to.SendMessage(&request, &reply, kDeskbarTimeout, kDeskbarTimeout)
+			== B_OK
 		&& reply.FindMessenger("result", &status) == B_OK) {
 		// enum replicant in Status view
 		int32 index = 0;
@@ -785,7 +787,8 @@ AddOnManager::_GetReplicantAt(BMessenger target, int32 index) const
 	request.AddSpecifier("ID");// want the ID
 	request.AddSpecifier("Replicant", index);// of the index'th replicant
 
-	if ((err = target.SendMessage(&request, &reply)) != B_OK)
+	if ((err = target.SendMessage(&request, &reply, kDeskbarTimeout,
+			kDeskbarTimeout)) != B_OK)
 		return err;
 
 	int32 uid;
@@ -815,7 +818,8 @@ AddOnManager::_GetReplicantName(BMessenger target, int32 uid,
 	uid_specifier.AddString("property", "Replicant");
 	request.AddSpecifier(&uid_specifier);
 
-	if ((err = target.SendMessage(&request, reply)) != B_OK)
+	if ((err = target.SendMessage(&request, reply, kDeskbarTimeout,
+			kDeskbarTimeout)) != B_OK)
 		return err;
 
 	if (((err = reply->FindInt32("error", &e)) != B_OK) || (e != B_OK))
@@ -846,7 +850,8 @@ AddOnManager::_GetReplicantView(BMessenger target, int32 uid,
 	uid_specifier.AddString("property", "Replicant");
 	request.AddSpecifier(&uid_specifier);
 
-	if ((err = target.SendMessage(&request, reply)) != B_OK)
+	if ((err = target.SendMessage(&request, reply, kDeskbarTimeout,
+			kDeskbarTimeout)) != B_OK)
 		return err;
 
 	if (((err = reply->FindInt32("error", &e)) != B_OK) || (e != B_OK))
