@@ -150,13 +150,11 @@ BCopyEngine::_CopyEntry(const char* sourcePath, const char* destPath)
 				|| (fFlags & MERGE_EXISTING_DIRECTORIES) == 0) {
 				return _HandleEntryError(sourcePath, B_FILE_EXISTS,
 					"Can't copy \"%s\", since directory \"%s\" is in the "
-				"way.\n", sourcePath, destPath);
-		}
-
-		if (S_ISDIR(sourceStat.st_mode)) {
-			unlinkDest = false;
-				destExists = false;
+					"way.\n", sourcePath, destPath);
 			}
+
+			unlinkDest = false;
+			createDest = false;
 		} else if ((fFlags & UNLINK_DESTINATION) == 0) {
 			return _HandleEntryError(sourcePath, B_FILE_EXISTS,
 				"Can't copy \"%s\", since entry \"%s\" is in the way.\n",
@@ -235,12 +233,12 @@ BCopyEngine::_CopyEntry(const char* sourcePath, const char* destPath)
 			if (bytesRead < 0) {
 				return _HandleEntryError(sourcePath, errno,
 					"Failed to read symlink \"%s\": %s\n", sourcePath,
-				strerror(errno));
-		}
+					strerror(errno));
+			}
 
-		linkTo[bytesRead] = '\0';
+			linkTo[bytesRead] = '\0';
 
-		error = BDirectory().CreateSymLink(destPath, linkTo, &destSymLink);
+			error = BDirectory().CreateSymLink(destPath, linkTo, &destSymLink);
 			if (error != B_OK) {
 				return _HandleEntryError(sourcePath, error,
 					"Failed to create symlink \"%s\": %s\n", destPath,
@@ -248,7 +246,6 @@ BCopyEngine::_CopyEntry(const char* sourcePath, const char* destPath)
 			}
 
 			destNode = &destSymLink;
-
 		} else {
 			return _HandleEntryError(sourcePath, B_NOT_SUPPORTED,
 				"Source file \"%s\" has unsupported type.\n", sourcePath);
@@ -271,11 +268,11 @@ BCopyEngine::_CopyEntry(const char* sourcePath, const char* destPath)
 		time_t created;
 		if (sourceNode->GetCreationTime(&created) == B_OK)
 			destNode->SetCreationTime(created);
-			// read-only on Linux; B_NOT_SUPPORTED is ignored
 		destNode->SetModificationTime(sourceStat.st_mtime);
 	}
 
-	destNode->Unset();
+	if (destNode != NULL)
+		destNode->Unset();
 
 	if ((fFlags & COPY_RECURSIVELY) != 0 && S_ISDIR(sourceStat.st_mode)) {
 		BEntry entry;
@@ -389,7 +386,7 @@ BCopyEngine::_CopyAttributes(const char* sourcePath, BNode& source,
 
 		// copy the attribute
 		off_t offset = 0;
-	off_t bytesLeft = attrInfo.size;
+		off_t bytesLeft = attrInfo.size;
 		do {
 			size_t toRead = fBufferSize;
 			if ((off_t)toRead > bytesLeft)
@@ -407,7 +404,7 @@ BCopyEngine::_CopyAttributes(const char* sourcePath, BNode& source,
 				break;
 			}
 
-			if (bytesRead == 0 && offset > 0)
+			if (bytesRead == 0 && bytesLeft > 0)
 				break;
 
 			ssize_t bytesWritten = destination.WriteAttr(attrName,

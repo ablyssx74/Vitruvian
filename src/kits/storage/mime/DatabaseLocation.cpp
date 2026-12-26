@@ -368,8 +368,10 @@ DatabaseLocation::GetAppHint(const char* type, entry_ref& _ref)
 
 	char path[B_PATH_NAME_LENGTH];
 	BEntry entry;
-	ssize_t status = ReadAttribute(type, kAppHintAttr, path, B_PATH_NAME_LENGTH,
-		kAppHintType);
+	ssize_t status = ReadAttribute(type, kAppHintAttr, path,
+		B_PATH_NAME_LENGTH - 1, kAppHintType);
+	if (status >= B_OK)
+		path[status] = '\0';
 
 	if (status >= B_OK)
 		status = entry.SetTo(path);
@@ -433,7 +435,9 @@ status_t
 DatabaseLocation::GetShortDescription(const char* type, char* description)
 {
 	ssize_t result = ReadAttribute(type, kShortDescriptionAttr, description,
-		B_MIME_TYPE_LENGTH, kShortDescriptionType);
+		B_MIME_TYPE_LENGTH - 1, kShortDescriptionType);
+	if (result >= 0)
+		description[result] = '\0';
 
 	return result >= 0 ? B_OK : result;
 }
@@ -458,7 +462,9 @@ status_t
 DatabaseLocation::GetLongDescription(const char* type, char* description)
 {
 	ssize_t result = ReadAttribute(type, kLongDescriptionAttr, description,
-		B_MIME_TYPE_LENGTH, kLongDescriptionType);
+		B_MIME_TYPE_LENGTH - 1, kLongDescriptionType);
+	if (result >= 0)
+		description[result] = '\0';
 
 	return result >= 0 ? B_OK : result;
 }
@@ -698,7 +704,9 @@ DatabaseLocation::GetPreferredApp(const char* type, char* signature,
 	// Since B_OPEN is the currently the only app_verb, it is essentially
 	// ignored
 	ssize_t result = ReadAttribute(type, kPreferredAppAttr, signature,
-		B_MIME_TYPE_LENGTH, kPreferredAppType);
+		B_MIME_TYPE_LENGTH - 1, kPreferredAppType);
+	if (result >= 0)
+		signature[result] = '\0';
 
 	return result >= 0 ? B_OK : result;
 }
