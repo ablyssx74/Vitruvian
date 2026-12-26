@@ -249,6 +249,8 @@ AddUserDialog::AddUserDialog(BMessenger target)
 		B_TRANSLATE("Give this account administrator rights"), NULL);
 	fStatus = new BStringView("status", "");
 	fStatus->SetHighUIColor(B_FAILURE_COLOR);
+	fStatus->SetExplicitMinSize(
+		BSize(be_plain_font->StringWidth("M") * 30, B_SIZE_UNSET));
 
 	BButton* ok = new BButton("ok", B_TRANSLATE("Create"),
 		new BMessage(kMsgAddConfirmed));
@@ -347,6 +349,8 @@ ResetPasswordDialog::ResetPasswordDialog(const char* user, BMessenger target)
 	fConfirm->TextView()->HideTyping(true);
 	fStatus = new BStringView("status", "");
 	fStatus->SetHighUIColor(B_FAILURE_COLOR);
+	fStatus->SetExplicitMinSize(
+		BSize(be_plain_font->StringWidth("M") * 30, B_SIZE_UNSET));
 
 	BButton* ok = new BButton("ok", B_TRANSLATE("Set Password"),
 		new BMessage(kMsgPasswordConfirmed));

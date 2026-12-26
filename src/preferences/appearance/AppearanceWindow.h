@@ -26,6 +26,7 @@ class LookAndFeelSettingsView;
 class AppearanceWindow : public BWindow {
 public:
 									AppearanceWindow(BRect frame);
+			bool					QuitRequested();
 			void					MessageReceived(BMessage *message);
 
 private:

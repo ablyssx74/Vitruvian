@@ -11,6 +11,8 @@
 
 #include "AppearanceWindow.h"
 
+#include <WindowFrameSettings.h>
+
 #include <Button.h>
 #include <Catalog.h>
 #include <LayoutBuilder.h>
@@ -76,6 +78,16 @@ AppearanceWindow::AppearanceWindow(BRect frame)
 			.SetInsets(B_USE_WINDOW_SPACING, B_USE_DEFAULT_SPACING,
 				B_USE_DEFAULT_SPACING, 0)
 			.AddGlue();
+
+	RestoreWindowFrame(this, "Appearance", BSize(0, 0), false);
+}
+
+
+bool
+AppearanceWindow::QuitRequested()
+{
+	SaveWindowFrame(this, "Appearance");
+	return true;
 }
 
 

@@ -58,7 +58,7 @@ ShowTimeError(const char* what, status_t status, const char* dbError)
 	BAlert* alert = new BAlert(B_TRANSLATE("Time"), message.String(),
 		B_TRANSLATE("OK"));
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-	alert->Go();
+	alert->Go(NULL);
 }
 
 

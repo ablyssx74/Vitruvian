@@ -13,3 +13,4 @@ Application(Appearance
 	RDEF Appearance.rdef
 )
 DoCatalogs("x-vnd.vos-Appearance" preferences/appearance)
+UsePrivateHeaders(Appearance shared)

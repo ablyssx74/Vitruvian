@@ -1072,7 +1072,7 @@ BluetoothWindow::_ApplyReplicantToggled(BMessage* message)
 		? B_TRANSLATE("Deskbar did not reply in time.") : strerror(status));
 	BAlert* alert = new BAlert(B_TRANSLATE("Error"), text,
 		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-	alert->Go();
+	alert->Go(NULL);
 }
 
 

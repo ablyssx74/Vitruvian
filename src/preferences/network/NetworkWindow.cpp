@@ -859,7 +859,7 @@ NetworkWindow::_ToggleReplicant()
 					"the Deskbar."),
 				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
 				B_WARNING_ALERT);
-			alert->Go();
+			alert->Go(NULL);
 		}
 	} else {
 		entry_ref ref;
@@ -874,7 +874,7 @@ NetworkWindow::_ToggleReplicant()
 			BAlert* alert = new BAlert(B_TRANSLATE("Error"), text,
 				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
 				B_WARNING_ALERT);
-			alert->Go();
+			alert->Go(NULL);
 		}
 	}
 
