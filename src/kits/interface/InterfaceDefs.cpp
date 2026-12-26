@@ -1399,7 +1399,7 @@ which_ui_color(const char* name)
 		return B_NO_COLOR;
 
 	for (int32 index = 0; index < kColorWhichCount; ++index) {
-		if (!strcmp(kColorNames[index], name))
+		if (kColorNames[index] != NULL && !strcmp(kColorNames[index], name))
 			return index_to_color_which(index);
 	}
 
