@@ -15,8 +15,10 @@
 #include "VosCrypto.h"
 
 #include <KeyStoreDefs.h>
+#include <MessagePrivate.h>
 
 #include <Directory.h>
+#include <File.h>
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Path.h>
@@ -25,7 +27,9 @@
 
 #include <new>
 
+#include <errno.h>
 #include <stdio.h>
+#include <unistd.h>
 
 
 using namespace BPrivate;
@@ -85,6 +89,7 @@ KeyStoreServer::KeyStoreServer()
 	settingsDir.SetTo(path.Path());
 	path.Append("keystore_database");
 
+	fKeyStorePath = path.Path();
 	fKeyStoreFile.SetTo(path.Path(), B_READ_WRITE
 		| (settingsDir.Contains(path.Path()) ? 0 : B_CREATE_FILE));
 	chmod(path.Path(), S_IRUSR | S_IWUSR);
@@ -537,6 +542,13 @@ KeyStoreServer::_ReadKeyStoreDatabase()
 	status_t result = keystore.Unflatten(&fKeyStoreFile);
 	if (result != B_OK) {
 		printf("failed to read keystore database\n");
+		off_t size = 0;
+		if (fKeyStoreFile.GetSize(&size) == B_OK && size > 0) {
+			BString corruptPath(fKeyStorePath);
+			corruptPath << ".corrupt";
+			if (rename(fKeyStorePath.String(), corruptPath.String()) != 0)
+				return result;
+		}
 		_WriteKeyStoreDatabase();
 			// Reinitializes the database.
 		return result;
@@ -587,9 +599,30 @@ KeyStoreServer::_WriteKeyStoreDatabase()
 		keystore.AddMessage("keyrings", &keyringData);
 	}
 
-	fKeyStoreFile.SetSize(0);
-	fKeyStoreFile.Seek(0, SEEK_SET);
-	return keystore.Flatten(&fKeyStoreFile);
+	BString tempPath(fKeyStorePath);
+	tempPath << ".tmp";
+	BFile tempFile;
+	status_t result = tempFile.SetTo(tempPath.String(),
+		B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE);
+	if (result != B_OK)
+		return result;
+
+	chmod(tempPath.String(), S_IRUSR | S_IWUSR);
+	result = keystore.Flatten(&tempFile);
+	if (result >= B_OK)
+		result = tempFile.Sync();
+	if (result < B_OK) {
+		unlink(tempPath.String());
+		return result;
+	}
+	tempFile.Unset();
+
+	if (rename(tempPath.String(), fKeyStorePath.String()) != 0) {
+		unlink(tempPath.String());
+		return errno != 0 ? errno : B_ERROR;
+	}
+
+	return fKeyStoreFile.SetTo(fKeyStorePath.String(), B_READ_WRITE);
 }
 
 
@@ -715,7 +748,11 @@ status_t
 KeyStoreServer::_ResolveCallingApp(const BMessage& message,
 	app_info& callingAppInfo) const
 {
-	team_id callingTeam = message.ReturnAddress().Team();
+	team_id callingTeam = BMessage::Private(const_cast<BMessage&>(message))
+		.SenderTeam();
+	if (callingTeam < 0)
+		return B_NOT_ALLOWED;
+
 	status_t result = be_roster->GetRunningAppInfo(callingTeam,
 		&callingAppInfo);
 	if (result != B_OK)
@@ -723,7 +760,7 @@ KeyStoreServer::_ResolveCallingApp(const BMessage& message,
 
 	// Do some sanity checks.
 	if (callingAppInfo.team != callingTeam)
-		return B_ERROR;
+		return B_NOT_ALLOWED;
 
 	return B_OK;
 }

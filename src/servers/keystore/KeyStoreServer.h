@@ -10,6 +10,7 @@
 #include <File.h>
 #include <Key.h>
 #include <ObjectList.h>
+#include <String.h>
 
 
 struct app_info;
@@ -63,6 +64,7 @@ private:
 		Keyring*					fMasterKeyring;
 		KeyringList					fKeyrings;
 		BFile						fKeyStoreFile;
+		BString						fKeyStorePath;
 		SecretServiceBridge*		fSecretService;
 };
 
