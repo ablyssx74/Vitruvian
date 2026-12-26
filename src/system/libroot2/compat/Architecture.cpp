@@ -16,8 +16,20 @@
 #include <find_directory_private.h>
 
 
-static const char* const kArchitecture = "x86_64";
-static const char* const kPrimaryArchitecture = "x86_64";
+#if defined(__x86_64__)
+#	define ARCHITECTURE_NAME "x86_64"
+#elif defined(__aarch64__)
+#	define ARCHITECTURE_NAME "arm64"
+#elif defined(__riscv) && __riscv_xlen == 64
+#	define ARCHITECTURE_NAME "riscv64"
+#elif defined(__i386__)
+#	define ARCHITECTURE_NAME "x86"
+#else
+#	error Unsupported architecture
+#endif
+
+static const char* const kArchitecture = ARCHITECTURE_NAME;
+static const char* const kPrimaryArchitecture = ARCHITECTURE_NAME;
 
 static const char* const kSiblingArchitectures[] = {};
 
@@ -52,6 +64,9 @@ __get_secondary_architectures(const char** architectures, size_t count)
 size_t
 __get_architectures(const char** architectures, size_t count)
 {
+	if (count == 0)
+		return 0;
+
 	architectures[0] = __get_primary_architecture();
 	return 1;
 }
