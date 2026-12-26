@@ -130,7 +130,7 @@ KeyStoreServer::MessageReceived(BMessage* message)
 
 	// Calls from our own team come from the Secret Service bridge, which
 	// has already checked the D-Bus caller.
-	bool fromBridge = message->ReturnAddress().Team() == Team();
+	bool fromBridge = BMessage::Private(message).SenderTeam() == Team();
 
 	uint32 accessFlags = _AccessFlagsFor(message->what);
 	if (accessFlags == 0)
@@ -717,7 +717,7 @@ KeyStoreServer::_HandleBridgeAccess(BMessage* message)
 	BString keyringName;
 	BString signature;
 	BString path;
-	if (message->ReturnAddress().Team() == Team()
+	if (BMessage::Private(message).SenderTeam() == Team()
 		&& message->FindString("keyring", &keyringName) == B_OK
 		&& message->FindString("signature", &signature) == B_OK
 		&& message->FindString("path", &path) == B_OK) {
