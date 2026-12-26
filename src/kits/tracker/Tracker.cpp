@@ -504,18 +504,6 @@ TTracker::MessageReceived(BMessage* message)
 			break;
 		}
 
-		case kWatchDesktopSettings:
-		{
-			BMessenger target;
-			if (message->FindMessenger("target", &target) == B_OK) {
-				StartWatching(target, kShowDisksIconChanged);
-				StartWatching(target, kVolumesOnDesktopChanged);
-				StartWatching(target, kDesktopIntegrationChanged);
-				StartWatching(target, kSnapToGridChanged);
-			}
-			break;
-		}
-
 		case kMoveSelectionToTrash:
 			MoveRefsToTrash(message);
 			break;

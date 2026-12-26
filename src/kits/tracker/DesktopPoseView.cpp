@@ -259,28 +259,31 @@ DesktopPoseView::StartSettingsWatch() const
 void
 DesktopPoseView::_RegisterSettingsWatch()
 {
-	// The application is locked while its constructor waits for this
-	// window; the application thread registers the observer itself.
+	// Asks the application to add this view as an observer; a message, so
+	// it does not need the application lock.
 	if (be_app == NULL)
 		return;
 
-	BMessage request(kWatchDesktopSettings);
-	request.AddMessenger("target", BMessenger(this));
-	be_app->PostMessage(&request);
+	BMessenger tracker(be_app);
+	BHandler::StartWatching(tracker, kShowDisksIconChanged);
+	BHandler::StartWatching(tracker, kVolumesOnDesktopChanged);
+	BHandler::StartWatching(tracker, kDesktopIntegrationChanged);
+	BHandler::StartWatching(tracker, kSnapToGridChanged);
 }
 
 
 void
 DesktopPoseView::StopSettingsWatch() const
 {
-	TTracker* tracker = dynamic_cast<TTracker*>(be_app);
-	if (tracker != NULL && tracker->LockLooper()) {
-		tracker->StopWatching(this, kShowDisksIconChanged);
-		tracker->StopWatching(this, kVolumesOnDesktopChanged);
-		tracker->StopWatching(this, kDesktopIntegrationChanged);
-		tracker->StopWatching(this, kSnapToGridChanged);
-		tracker->UnlockLooper();
-	}
+	if (be_app == NULL)
+		return;
+
+	DesktopPoseView* self = const_cast<DesktopPoseView*>(this);
+	BMessenger tracker(be_app);
+	self->BHandler::StopWatching(tracker, kShowDisksIconChanged);
+	self->BHandler::StopWatching(tracker, kVolumesOnDesktopChanged);
+	self->BHandler::StopWatching(tracker, kDesktopIntegrationChanged);
+	self->BHandler::StopWatching(tracker, kSnapToGridChanged);
 }
 
 
