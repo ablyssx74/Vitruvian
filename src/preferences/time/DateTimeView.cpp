@@ -53,7 +53,7 @@ using BPrivate::TimedatedAsyncRun;
 
 DateTimeView::DateTimeView(const char* name)
 	:
-	BGroupView(name, B_HORIZONTAL, 5),
+	BGroupView(name, B_HORIZONTAL, B_USE_SMALL_SPACING),
 	fInitialized(false),
 	fManualTimeAllowed(true),
 	fSystemTimeAtStart(system_time())

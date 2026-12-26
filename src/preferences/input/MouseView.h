@@ -30,6 +30,7 @@ public:
 
 		virtual	void			GetPreferredSize(float* _width, float* _height);
 		virtual	void			AttachedToWindow();
+		virtual	void			MessageReceived(BMessage* message);
 		virtual	void			MouseUp(BPoint where);
 		virtual	void			MouseDown(BPoint where);
 		virtual	void			Draw(BRect frame);

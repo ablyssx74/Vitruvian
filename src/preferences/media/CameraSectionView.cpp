@@ -204,7 +204,7 @@ CameraSectionView::_BuildInterface()
 		new BMessage(kMsgCameraResetControls));
 
 	fControlsBox = new BBox("controls");
-	fControlsBox->SetLayout(new BGroupLayout(B_VERTICAL, 5));
+	fControlsBox->SetLayout(new BGroupLayout(B_VERTICAL, B_USE_SMALL_SPACING));
 	fControlsBox->AddChild(fBrightnessSlider);
 	fControlsBox->AddChild(fContrastSlider);
 	fControlsBox->AddChild(fExposureSlider);
@@ -222,7 +222,8 @@ CameraSectionView::_BuildInterface()
 	fDeviceScroll->SetExplicitMaxSize(BSize(sidebar, B_SIZE_UNLIMITED));
 	fControlsBox->SetExplicitMaxSize(BSize(sidebar, B_SIZE_UNSET));
 	// Small floor so the section fits the Media window.
-	fPreview->SetExplicitMinSize(BSize(160, 120));
+	fPreview->SetExplicitMinSize(
+		BSize(be_plain_font->StringWidth("M") * 13, 120));
 	fDeviceScroll->SetExplicitMinSize(BSize(sidebar, 40));
 	// String views cap at their text width and would pin the column.
 	fPreview->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));

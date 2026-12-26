@@ -117,7 +117,8 @@ JoystickWindow::JoystickWindow()
 	BScrollView* listScroll = new BScrollView("device_scroll", fDeviceList,
 		0, false, true,
 		B_FANCY_BORDER);
-	listScroll->SetExplicitMinSize(BSize(180, B_SIZE_UNSET));
+	listScroll->SetExplicitMinSize(
+		BSize(be_plain_font->StringWidth("M") * 14, B_SIZE_UNSET));
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)

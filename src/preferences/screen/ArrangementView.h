@@ -35,6 +35,7 @@ public:
 	virtual					~ArrangementView();
 
 	virtual	void			GetPreferredSize(float* _width, float* _height);
+	virtual	BSize			MinSize();
 	virtual	void			AttachedToWindow();
 	virtual	void			Draw(BRect updateRect);
 	virtual	void			MouseDown(BPoint where);

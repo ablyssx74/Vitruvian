@@ -266,7 +266,7 @@ LocaleWindow::LocaleWindow()
 	fFormatView = new FormatSettingsView();
 
 	formattingTab->AddChild(BLayoutBuilder::Group<>(B_HORIZONTAL, spacing)
-		.AddGroup(B_VERTICAL, 3)
+		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
 			.Add(scrollView)
 			.End()
 		.Add(fFormatView)

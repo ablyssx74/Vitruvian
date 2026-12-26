@@ -21,7 +21,7 @@ _Scale()
 
 UserPictureView::UserPictureView()
 	:
-	BView("picture", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE | B_NAVIGABLE),
+	BView("picture", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
 	fPicture(NULL)
 {
 	const BSize size(kFrameWidth * _Scale(), kFrameHeight * _Scale());

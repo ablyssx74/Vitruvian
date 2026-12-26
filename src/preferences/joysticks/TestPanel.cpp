@@ -19,6 +19,7 @@
 #include <View.h>
 
 #include <algorithm>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -75,9 +76,10 @@ AxisMeterView::SetAxes(const std::vector<BString>& names)
 	fValues.assign(names.size(), 0.0f);
 
 	float height = std::max((float)names.size() * kRowHeight, kRowHeight);
-	SetExplicitMinSize(BSize(280, height));
+	const float mWidth = be_plain_font->StringWidth("M");
+	SetExplicitMinSize(BSize(mWidth * 22, height));
 	SetExplicitMaxSize(BSize(B_SIZE_UNSET, height));
-	SetExplicitPreferredSize(BSize(340, height));
+	SetExplicitPreferredSize(BSize(mWidth * 27, height));
 	Invalidate();
 }
 
@@ -101,6 +103,10 @@ AxisMeterView::Draw()
 
 	BFont font = be_plain_font;
 	SetFont(&font);
+	font_height fh;
+	font.GetHeight(&fh);
+	const float textOffset = roundf((fh.ascent - fh.descent) / 2.0f);
+	const rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 
 	for (int32 i = 0; i < (int32)fNames.size(); i++) {
 		float top = i * kRowHeight;
@@ -109,12 +115,12 @@ AxisMeterView::Draw()
 		SetHighColor(ui_color(B_PANEL_TEXT_COLOR));
 		BString name(fNames[i]);
 		font.TruncateString(&name, B_TRUNCATE_END, nameWidth - 4);
-		DrawString(name.String(), BPoint(2, mid + font.Size() / 3));
+		DrawString(name.String(), BPoint(2, roundf(mid + textOffset)));
 
 		// value track with a center rest mark
-		SetHighColor(210, 210, 210);
+		SetHighColor(tint_color(panel, B_DARKEN_1_TINT));
 		FillRect(BRect(barLeft, mid - 5, barRight, mid + 5));
-		SetHighColor(140, 140, 140);
+		SetHighColor(tint_color(panel, B_DARKEN_3_TINT));
 		StrokeLine(BPoint(center, mid - 6), BPoint(center, mid + 6));
 
 		float value = i < (int32)fValues.size() ? fValues[i] : 0.0f;
@@ -128,7 +134,7 @@ AxisMeterView::Draw()
 		char text[16];
 		snprintf(text, sizeof(text), "%+.2f", value);
 		SetHighColor(ui_color(B_PANEL_TEXT_COLOR));
-		DrawString(text, BPoint(barRight + 4, mid + font.Size() / 3));
+		DrawString(text, BPoint(barRight + 4, roundf(mid + textOffset)));
 	}
 }
 
@@ -199,7 +205,7 @@ ButtonGridView::_RecomputeSize()
 	int32 rows = (fNames.size() + columns - 1) / columns;
 	float height = std::max((float)rows, 1.0f) * (kPillHeight + kPillGap)
 		+ 4.0f;
-	SetExplicitMinSize(BSize(280, height));
+	SetExplicitMinSize(BSize(be_plain_font->StringWidth("M") * 22, height));
 	SetExplicitMaxSize(BSize(B_SIZE_UNSET, height));
 }
 
@@ -210,6 +216,9 @@ ButtonGridView::Draw()
 	BFont font = be_plain_font;
 	font.SetSize(10.0f);
 	SetFont(&font);
+	font_height fh;
+	font.GetHeight(&fh);
+	const rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 
 	int32 columns = std::max(1.0f,
 		(Bounds().IsValid() ? Bounds().Width() : 320.0f)
@@ -226,9 +235,9 @@ ButtonGridView::Draw()
 			FillRect(pill);
 			SetHighColor(ui_color(B_PANEL_TEXT_COLOR));
 		} else {
-			SetHighColor(230, 230, 230);
+			SetHighColor(tint_color(panel, B_DARKEN_1_TINT));
 			FillRect(pill);
-			SetHighColor(170, 170, 170);
+			SetHighColor(tint_color(panel, B_DARKEN_3_TINT));
 			StrokeRect(pill);
 			SetHighColor(ui_color(B_PANEL_TEXT_COLOR));
 		}
@@ -238,7 +247,8 @@ ButtonGridView::Draw()
 		float width = font.StringWidth(label.String());
 		DrawString(label.String(),
 			BPoint(x + (kPillWidth - width) / 2.0f,
-				y + kPillHeight / 2.0f + font.Size() / 3));
+				roundf(y + kPillHeight / 2.0f
+					+ (fh.ascent - fh.descent) / 2.0f)));
 	}
 }
 
@@ -248,7 +258,7 @@ ButtonGridView::Draw()
 
 TestPanel::TestPanel()
 	:
-	BView("test panel", B_WILL_DRAW | B_NAVIGABLE),
+	BView("test panel", B_WILL_DRAW),
 	fRumble(new RumbleTester())
 {
 	fInfoView = new BStringView("info", B_TRANSLATE("No device selected"));

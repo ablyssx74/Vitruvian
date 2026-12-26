@@ -135,6 +135,8 @@ MouseView::AttachedToWindow()
 {
 	AdoptParentColors();
 
+	fScaling = std::max(1.0f, be_plain_font->Size() / 7.0f);
+	InvalidateLayout();
 	UpdateFromSettings();
 	_CreateButtonsPicture();
 
@@ -142,6 +144,24 @@ MouseView::AttachedToWindow()
 	GetFontHeight(&fontHeight);
 	fDigitHeight = int32(ceilf(fontHeight.ascent) + ceilf(fontHeight.descent));
 	fDigitBaseline = int32(ceilf(fontHeight.ascent));
+}
+
+
+void
+MouseView::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case B_FONTS_UPDATED:
+			fScaling = std::max(1.0f, be_plain_font->Size() / 7.0f);
+			_CreateButtonsPicture();
+			InvalidateLayout();
+			Invalidate();
+			break;
+
+		default:
+			BView::MessageReceived(message);
+			break;
+	}
 }
 
 

@@ -466,7 +466,8 @@ TouchpadPrefView::SetupView(const char* hardwareName)
 	fScrollAccelSlider->SetHashMarkCount(7);
 	fScrollAccelSlider->SetLimitLabels(
 		B_TRANSLATE("Low"), B_TRANSLATE("High"));
-	fScrollAccelSlider->SetExplicitMinSize(BSize(150, B_SIZE_UNSET));
+	fScrollAccelSlider->SetExplicitMinSize(
+		BSize(be_plain_font->StringWidth("M") * 12, B_SIZE_UNSET));
 
 	fScrollStepXSlider = new BSlider("scroll_stepX", B_TRANSLATE("Horizontal"),
 		new BMessage(SCROLL_CONTROL_CHANGED), 0, 20, B_HORIZONTAL);

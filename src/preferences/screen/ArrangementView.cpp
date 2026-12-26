@@ -11,6 +11,7 @@
 
 #include <ControlLook.h>
 #include <Font.h>
+#include <LayoutUtils.h>
 #include <Message.h>
 #include <Window.h>
 
@@ -56,6 +57,17 @@ ArrangementView::GetPreferredSize(float* _width, float* _height)
 		*_width = 360.0f * scaling;
 	if (_height != NULL)
 		*_height = 180.0f * scaling;
+}
+
+
+BSize
+ArrangementView::MinSize()
+{
+	float width;
+	float height;
+	GetPreferredSize(&width, &height);
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
+		BSize(width * 0.6f, height * 0.6f));
 }
 
 

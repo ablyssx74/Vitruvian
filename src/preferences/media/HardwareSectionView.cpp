@@ -337,7 +337,8 @@ HardwareSectionView::_BuildAlsaControls()
 			// retargets the slider to the window, away from this view.
 			slider->SetTarget(this);
 			slider->SetValue((int32)(control.value * 100.0f + 0.5f));
-			slider->SetExplicitMinSize(BSize(120, B_SIZE_UNSET));
+			slider->SetExplicitMinSize(
+				BSize(be_plain_font->StringWidth("M") * 10, B_SIZE_UNSET));
 			row->GroupLayout()->AddView(slider, 1.0f);
 		}
 

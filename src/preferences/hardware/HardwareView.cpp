@@ -50,7 +50,6 @@ HardwareView::HardwareView()
 
 	fSummaryView = new BStringView("summary", "", B_WILL_DRAW);
 	BFont summaryFont = be_plain_font;
-	summaryFont.SetSize(12);
 	fSummaryView->SetFont(&summaryFont);
 	// Long machine strings truncate instead of widening the window.
 	fSummaryView->SetTruncation(B_TRUNCATE_END);
