@@ -20,6 +20,6 @@ SnakeArrows off
 SnakeSidePanel on
 SnakeSidePanelTrash on
 SnakeDeskArrange 2
-SnakeDeskAutoArrange off
+SnakeDeskAutoArrange on
 SnakeSidePanelIconSize 16
 SnakeAccent 0xff466ec8
