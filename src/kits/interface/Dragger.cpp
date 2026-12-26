@@ -756,6 +756,8 @@ BDragger::_ShowPopUp(BView* target, BPoint where)
 
 	if (fPopUp == NULL && fTarget != NULL)
 		_BuildDefaultPopUp();
+	if (fPopUp == NULL)
+		return;
 
 	fPopUp->SetTargetForItems(fTarget);
 
