@@ -192,7 +192,7 @@ create_area(const char* name, void** startAddr, uint32 addrSpec,
 	size_t pageSize = sysconf(_SC_PAGESIZE);
 	size = (size + pageSize - 1) & ~(pageSize - 1);
 
-	int memfd = syscall(SYS_memfd_create, name, 0);
+	int memfd = syscall(SYS_memfd_create, name, MFD_CLOEXEC);
 	if (memfd < 0)
 		return B_NO_MEMORY;
 	FileDescriptorCloser memfdCloser(memfd);
@@ -259,7 +259,7 @@ _kern_create_gbm_area(const char* name, void** startAddr, uint32 addrSpec,
 
 	// The area closes its descriptor when it is deleted; keep the
 	// caller's ownership untouched.
-	int areaFd = dup(fd);
+	int areaFd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
 	if (unlikely(areaFd < 0))
 		return B_NO_MEMORY;
 	FileDescriptorCloser areaFdCloser(areaFd);
@@ -322,7 +322,7 @@ _kern_area_fd(area_id area)
 	if (!BKernelPrivate::AreaPool::Get().Get(area, local) || local.memfd < 0)
 		return -1;
 
-	return dup(local.memfd);
+	return fcntl(local.memfd, F_DUPFD_CLOEXEC, 0);
 }
 
 
@@ -808,7 +808,7 @@ _kern_reserve_address_range(unsigned long* address, uint32 addressSpec,
 	int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
 
 	if (addressSpec == B_EXACT_ADDRESS && hint)
-		flags |= MAP_FIXED;
+		flags |= MAP_FIXED_NOREPLACE;
 
 	void* addr = mmap(hint, size, PROT_NONE, flags, -1, 0);
 	if (addr == MAP_FAILED)
