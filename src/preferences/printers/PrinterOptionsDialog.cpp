@@ -55,6 +55,7 @@ PrinterOptionsDialog::PrinterOptionsDialog(const BMessenger& replyTo,
 {
 	fSaveButton = new BButton("save", B_TRANSLATE("Save"),
 		new BMessage(kMsgOptionsSave));
+	fSaveButton->MakeDefault(true);
 	fCancelButton = new BButton("cancel", B_TRANSLATE("Cancel"),
 		new BMessage(B_QUIT_REQUESTED));
 

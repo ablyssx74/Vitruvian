@@ -116,10 +116,10 @@ TranslatorListView::MouseMoved(BPoint point, uint32 transit,
 	if (dragMessage != NULL && transit == B_ENTERED_VIEW) {
 		// Draw a red box around the inside of the view
 		// to tell the user that this view accepts drops
-		SetHighColor(220, 0, 0);
+		SetHighUIColor(B_NAVIGATION_BASE_COLOR);
 		SetPenSize(4);
 		StrokeRect(Bounds());
-		SetHighColor(0, 0, 0);
+		SetHighUIColor(B_LIST_ITEM_TEXT_COLOR);
 	} else if (dragMessage != NULL && transit == B_EXITED_VIEW)
 		Invalidate();
 

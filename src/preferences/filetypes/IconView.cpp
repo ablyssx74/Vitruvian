@@ -776,7 +776,7 @@ IconView::Draw(BRect updateRect)
 	}
 	if (fDropTarget) {
 		// mark this view as a drop target
-		SetHighColor(0, 0, 0);
+		SetHighUIColor(B_NAVIGATION_BASE_COLOR);
 		SetPenSize(2);
 		BRect rect = BitmapRect();
 // TODO: this is an incompatibility between R5 and Haiku and should be fixed!
@@ -879,6 +879,7 @@ IconView::MouseDown(BPoint where)
 		menu->AddItem(item);
 		menu->SetTargetForItems(fTarget);
 
+		menu->SetAsyncAutoDestruct(true);
 		menu->Go(where, true, false, true);
 	}
 }

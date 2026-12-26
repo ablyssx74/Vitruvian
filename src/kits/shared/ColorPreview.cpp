@@ -132,7 +132,8 @@ BColorPreview::MessageReceived(BMessage* message)
 void
 BColorPreview::MouseDown(BPoint where)
 {
-	fMessageRunner = new BMessageRunner(this, new BMessage(kMsgMessageRunner), 300000, 1);
+	BMessage runnerMessage(kMsgMessageRunner);
+	fMessageRunner = new BMessageRunner(this, &runnerMessage, 300000, 1);
 
 	BControl::MouseDown(where);
 }

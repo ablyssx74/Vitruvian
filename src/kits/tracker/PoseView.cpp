@@ -7378,8 +7378,9 @@ BPoseView::KeyDown(const char* bytes, int32 count)
 
 			// start watching
 			if (fKeyRunner == NULL) {
-				fKeyRunner = new BMessageRunner(this,
-					new BMessage(kCheckTypeahead), doubleClickSpeed);
+				BMessage checkTypeahead(kCheckTypeahead);
+				fKeyRunner = new BMessageRunner(this, &checkTypeahead,
+					doubleClickSpeed);
 				if (fKeyRunner->InitCheck() != B_OK)
 					return;
 			}

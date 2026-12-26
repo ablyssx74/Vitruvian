@@ -29,7 +29,7 @@ DropTargetListView::Draw(BRect updateRect)
 		// mark this view as a drop target
 		rgb_color color = HighColor();
 
-		SetHighColor(0, 0, 0);
+		SetHighUIColor(B_NAVIGATION_BASE_COLOR);
 		SetPenSize(2);
 		BRect rect = Bounds();
 // TODO: this is an incompatibility between R5 and Haiku and should be fixed!

@@ -267,9 +267,11 @@ ServicesWindow::_BuildMenuBar()
 	fMenuBar->AddItem(serviceMenu);
 
 	BMenu* helpMenu = new BMenu(B_TRANSLATE("Help"));
-	helpMenu->AddItem(new BMenuItem(
+	BMenuItem* aboutItem = new BMenuItem(
 		B_TRANSLATE("About Services" B_UTF8_ELLIPSIS),
-		new BMessage(B_ABOUT_REQUESTED)));
+		new BMessage(B_ABOUT_REQUESTED));
+	aboutItem->SetTarget(be_app);
+	helpMenu->AddItem(aboutItem);
 	fMenuBar->AddItem(helpMenu);
 }
 

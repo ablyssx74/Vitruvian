@@ -90,9 +90,9 @@ ShakeTrackingFilter::Filter(BMessage* message, BHandler** /*_target*/)
 
 			if (dot < 0.0) {
 				if (fCounter == 0) {
-					BMessage * cancelMessage = new BMessage(kMsgCancel);
+					BMessage cancelMessage(kMsgCancel);
 		 			fCancelRunner = new BMessageRunner(BMessenger(fTargetView),
-		 				cancelMessage, fTimeThreshold, 1);
+		 				&cancelMessage, fTimeThreshold, 1);
 				}
 
 				fCounter++;

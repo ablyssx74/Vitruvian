@@ -6,6 +6,7 @@
 #define _ADD_SHARE_DIALOG_H
 
 
+#include <Messenger.h>
 #include <Window.h>
 
 #include "ShareCore.h"
@@ -36,7 +37,7 @@ private:
 			void	_AppendLANEntry(BMenu* menu, const char* label,
 						const char* server, const char* exportName);
 
-	BWindow*		fParent;
+	BMessenger		fParent;
 	VosNetworkShareSpec	fSpec;
 	BPopUpMenu*		fProtocolMenu;
 	BMenuField*		fProtocolField;

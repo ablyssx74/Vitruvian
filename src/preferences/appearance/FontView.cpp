@@ -88,7 +88,8 @@ FontView::AttachedToWindow()
 	fMenuView->SetTarget(this);
 
 	UpdateFonts();
-	fRunner = new BMessageRunner(this, new BMessage(kMsgCheckFonts), 3000000);
+	BMessage checkFonts(kMsgCheckFonts);
+	fRunner = new BMessageRunner(this, &checkFonts, 3000000);
 		// every 3 seconds
 }
 

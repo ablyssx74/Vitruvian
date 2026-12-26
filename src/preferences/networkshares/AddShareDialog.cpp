@@ -173,6 +173,7 @@ AddShareDialog::AddShareDialog(BWindow* parent, const VosNetworkShareSpec* fill)
 		NULL);
 
 	fOKButton = new BButton("ok", B_TRANSLATE("OK"), new BMessage(kMsgOK));
+	fOKButton->MakeDefault(true);
 	fCancelButton = new BButton("cancel", B_TRANSLATE("Cancel"),
 		new BMessage(kMsgCancel));
 
@@ -212,8 +213,15 @@ AddShareDialog::AddShareDialog(BWindow* parent, const VosNetworkShareSpec* fill)
 
 	_FillFromSpec(fSpec);
 	ResizeToPreferred();
-	if (fParent != NULL)
-		CenterIn(fParent->Frame());
+	BWindow* parentWindow = NULL;
+	if (fParent.IsValid() && fParent.LockTarget()) {
+		BLooper* looper = NULL;
+		fParent.Target(&looper);
+		parentWindow = dynamic_cast<BWindow*>(looper);
+		if (parentWindow != NULL)
+			CenterIn(parentWindow->Frame());
+		looper->Unlock();
+	}
 	_PostLANScan(BMessenger(this), "_nfs._tcp");
 	_PostLANScan(BMessenger(this), "_smb._tcp");
 }
@@ -364,7 +372,7 @@ AddShareDialog::MessageReceived(BMessage* message)
 			result.AddString("password", spec.password.c_str());
 			result.AddString("domain", spec.domain.c_str());
 			result.AddBool("dialogOk", true);
-			fParent->PostMessage(&result);
+			fParent.SendMessage(&result);
 			PostMessage(new BMessage(B_QUIT_REQUESTED));
 			return;
 		}

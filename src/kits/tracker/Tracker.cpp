@@ -122,6 +122,7 @@ const int8 kOpenWindowHasState = 2;
 const uint32 PSV_MAKE_PRINTER_ACTIVE_QUIETLY = 'pmaq';
 const uint32 kForceUnmountChoice = 'fumc';
 const uint32 kSendUnmountRequest = 'sumr';
+const uint32 kGetInfoAfterLinkError = 'glke';
 	// from pr_server.h
 
 const int32 kNodeMonitorBumpValue = 512;
@@ -495,6 +496,14 @@ TTracker::MessageReceived(BMessage* message)
 			OpenInfoWindows(message);
 			break;
 
+		case kGetInfoAfterLinkError:
+		{
+			int32 which;
+			if (message->FindInt32("which", &which) == B_OK && which == 0)
+				OpenInfoWindows(message);
+			break;
+		}
+
 		case kWatchDesktopSettings:
 		{
 			BMessenger target;
@@ -763,7 +772,10 @@ TTracker::SetDefaultPrinter(const BMessage* message) const
 	makeActiveMessage.AddString("printer", ref.name);
 
 	BMessage reply;
-	messenger.SendMessage(&makeActiveMessage, &reply);
+	if (messenger.SendMessage(&makeActiveMessage, &reply, 1000000, 1000000)
+			!= B_OK) {
+		return;
+	}
 #endif
 }
 
@@ -920,14 +932,9 @@ TTracker::OpenRef(const entry_ref* ref, const node_ref* nodeToClose,
 			B_TRANSLATE_COMMENT("Get info", "Tracker's 'Get info' panel [ALT+I]"),
 			B_TRANSLATE("Cancel"), 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		int32 choice = alert->Go();
-
-		if (choice == 0) {
-			BMessenger tracker(kTrackerSignature);
-			BMessage message(kGetInfo);
-			message.AddRef("refs", ref);
-			tracker.SendMessage(&message);
-		}
+		BMessage* getInfo = new BMessage(kGetInfoAfterLinkError);
+		getInfo->AddRef("refs", ref);
+		alert->Go(new BInvoker(getInfo, BMessenger(this)));
 		return result;
 	} else
 		model = new Model(&entry);

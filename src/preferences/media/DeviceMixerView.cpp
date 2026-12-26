@@ -215,7 +215,7 @@ DeviceMixerView::RefreshFromBackend()
 			? B_TRANSLATE("Output device")
 			: (isSource ? B_TRANSLATE("Input device") : ""));
 	} else {
-		fNameLabel->SetText("Unknown device");
+		fNameLabel->SetText(B_TRANSLATE("Unknown device"));
 		fFormatLabel->SetText("");
 	}
 

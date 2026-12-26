@@ -177,6 +177,7 @@ AddPrinterDialog::AddPrinterDialog(const BMessenger& replyTo)
 	fNameField = new BTextControl("name", B_TRANSLATE("Name:"), NULL, NULL);
 	fAddButton = new BButton("add", B_TRANSLATE("Add"),
 		new BMessage(kMsgAddConfirm));
+	fAddButton->MakeDefault(true);
 	fCancelButton = new BButton("cancel", B_TRANSLATE("Cancel"),
 		new BMessage(B_QUIT_REQUESTED));
 

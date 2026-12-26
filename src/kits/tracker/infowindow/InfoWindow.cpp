@@ -182,7 +182,9 @@ BInfoWindow::Quit()
 	// wait until CalcSize thread has terminated before closing window
 	if (fCalcThreadID >= 0) {
 		status_t result;
+		Unlock();
 		wait_for_thread(fCalcThreadID, &result);
+		Lock();
 		fCalcThreadID = -1;
 	}
 

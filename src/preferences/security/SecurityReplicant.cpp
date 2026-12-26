@@ -104,8 +104,8 @@ SecurityReplicant::AttachedToWindow()
 {
 	BView::AttachedToWindow();
 	SetViewColor(B_TRANSPARENT_COLOR);
-	fRunner = new BMessageRunner(BMessenger(this),
-		new BMessage(kMsgReplicantPoll), kPollInterval);
+	BMessage poll(kMsgReplicantPoll);
+	fRunner = new BMessageRunner(BMessenger(this), &poll, kPollInterval);
 	FirewallWatchStamp(BMessenger(this));
 	_StartWorker(false);
 }
@@ -167,6 +167,7 @@ SecurityReplicant::MouseDown(BPoint where)
 	}
 
 	BPopUpMenu* menu = _BuildMenu();
+	menu->SetAsyncAutoDestruct(true);
 	menu->Go(ConvertToScreen(where), true, false, true);
 }
 

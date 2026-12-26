@@ -773,6 +773,7 @@ BluetoothWindow::_ShowContextMenu(BMessage* message)
 	menu->AddItem(remove);
 
 	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
 	menu->Go(where, true, true, true);
 }
 

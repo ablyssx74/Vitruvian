@@ -319,7 +319,8 @@ BTitleView::MouseDown(BPoint where)
 		window->AddMimeTypesToMenu(menu);
 		window->MarkAttributesMenu(menu);
 		menu->SetTargetForItems(window->PoseView());
-		menu->Go(ConvertToScreen(where), true, false);
+		menu->SetAsyncAutoDestruct(true);
+		menu->Go(ConvertToScreen(where), true, false, true);
 		return;
 	}
 
