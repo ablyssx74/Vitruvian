@@ -24,9 +24,13 @@
 
 #include <gio/gio.h>
 
+#include <map>
+#include <string>
+
 
 static const char* kSecretServiceName = "org.freedesktop.secrets";
 static const char* kSecretServicePath = "/org/freedesktop/secrets";
+static const char* kSessionPrefix = "/org/freedesktop/secrets/session/";
 static const char* kCollectionPrefix = "/org/freedesktop/secrets/collection/";
 static const char* kDefaultAlias = "default";
 static const char* kMasterKeyringName = "Master";
@@ -81,6 +85,9 @@ static const gchar kServiceXml[] =
 	"    <property name='Created' type='t' access='read'/>"
 	"    <property name='Modified' type='t' access='read'/>"
 	"  </interface>"
+	"  <interface name='org.freedesktop.Secret.Session'>"
+	"    <method name='Close'/>"
+	"  </interface>"
 	"</node>";
 
 
@@ -95,6 +102,7 @@ public:
 			void				HandleMethodCall(GDBusMethodInvocation* invocation,
 									const gchar* sender, const gchar* objectPath,
 									const gchar* method, GVariant* parameters);
+			void				SessionOwnerVanished(const char* name);
 			GVariant*			HandleGetProperty(const gchar* sender,
 									const gchar* objectPath,
 									const gchar* interfaceName,
@@ -109,8 +117,18 @@ private:
 				BString			path;
 			};
 			typedef BObjectList<Collection, true> CollectionList;
+			struct Session {
+				std::string		owner;
+				guint			registrationId;
+			};
 
+			bool				_HasSession(const char* path);
+			void				_CloseSession(const char* path);
+			void				_ReplyCloseSession(
+									GDBusMethodInvocation* invocation,
+									const char* path);
 			void				_ReplyOpenSession(GDBusMethodInvocation* invocation,
+									const gchar* sender,
 									GVariant* parameters);
 			void				_ReplySearchItems(GDBusMethodInvocation* invocation,
 									GVariant* parameters, const BString& keyring);
@@ -140,7 +158,8 @@ private:
 			void				_SearchKeyring(const BString& keyring,
 									const SsAttributeSet& query,
 									GVariantBuilder* unlocked,
-									GVariantBuilder* locked);
+									GVariantBuilder* locked,
+									bool listAll = false);
 
 			bool				_ResolveCaller(const gchar* sender);
 			bool				_CallerMayRead(const BString& keyring);
@@ -154,6 +173,10 @@ private:
 			pthread_t			fThread;
 			bool				fRunning;
 			guint				fRegistrationId;
+			GDBusNodeInfo*		fNodeInfo;
+			guint				fNameWatchId;
+			uint32				fNextSession;
+			std::map<std::string, Session> fSessions;
 			BKeyStore			fKeyStore;
 };
 
@@ -165,7 +188,10 @@ SecretServiceBridge::Impl::Impl()
 	fContext(NULL),
 	fLoop(NULL),
 	fRunning(false),
-	fRegistrationId(0)
+	fRegistrationId(0),
+	fNodeInfo(NULL),
+	fNameWatchId(0),
+	fNextSession(1)
 {
 }
 
@@ -199,6 +225,25 @@ _on_get_property(GDBusConnection* connection, const gchar* sender,
 }
 
 
+static void
+_on_name_owner_changed(GDBusConnection* connection, const gchar* sender,
+	const gchar* objectPath, const gchar* interfaceName,
+	const gchar* signalName, GVariant* parameters, gpointer user_data)
+{
+	const gchar* name = NULL;
+	const gchar* oldOwner = NULL;
+	const gchar* newOwner = NULL;
+	g_variant_get(parameters, "(&s&s&s)", &name, &oldOwner, &newOwner);
+	if (newOwner[0] == '\0' && oldOwner[0] != '\0')
+		((SecretServiceBridge::Impl*)user_data)->SessionOwnerVanished(name);
+}
+
+
+static const GDBusInterfaceVTable kVTable = {
+	_on_method_call, _on_get_property, NULL, { 0 }
+};
+
+
 void
 SecretServiceBridge::Impl::HandleMethodCall(GDBusMethodInvocation* invocation,
 	const gchar* sender, const gchar* objectPath, const gchar* method,
@@ -215,12 +260,19 @@ SecretServiceBridge::Impl::HandleMethodCall(GDBusMethodInvocation* invocation,
 		&& strncmp(objectPath, kCollectionPrefix, strlen(kCollectionPrefix))
 			== 0;
 
-	if (strcmp(method, "OpenSession") == 0)
-		_ReplyOpenSession(invocation, parameters);
+	if (strcmp(method, "Close") == 0 && objectPath != NULL
+		&& strncmp(objectPath, kSessionPrefix, strlen(kSessionPrefix)) == 0)
+		_ReplyCloseSession(invocation, objectPath);
+	else if (strcmp(method, "OpenSession") == 0)
+		_ReplyOpenSession(invocation, sender, parameters);
 	else if (strcmp(method, "SearchItems") == 0) {
 		BString keyring;
-		if (onCollection)
-			_KeyringForPath(objectPath, keyring, NULL);
+		if (onCollection && !_KeyringForPath(objectPath, keyring, NULL)) {
+			g_dbus_method_invocation_return_dbus_error(invocation,
+				"org.freedesktop.Secret.Error.NoSuchObject",
+				"No such collection");
+			return;
+		}
 		_ReplySearchItems(invocation, parameters, keyring);
 	} else if (strcmp(method, "GetSecrets") == 0)
 		_ReplyGetSecrets(invocation, parameters);
@@ -282,12 +334,11 @@ SecretServiceBridge::Impl::HandleGetProperty(const gchar* sender,
 	if (strcmp(propertyName, "Items") == 0) {
 		SsAttributeSet query;
 		memset(&query, 0, sizeof(query));
-		ss_AttributeSetAdd(&query, "any", "item");
 		GVariantBuilder unlocked;
 		GVariantBuilder locked;
 		g_variant_builder_init(&unlocked, G_VARIANT_TYPE("ao"));
 		g_variant_builder_init(&locked, G_VARIANT_TYPE("ao"));
-		_SearchKeyring(keyring, query, &unlocked, &locked);
+		_SearchKeyring(keyring, query, &unlocked, &locked, true);
 		GVariantBuilder all;
 		g_variant_builder_init(&all, G_VARIANT_TYPE("ao"));
 		GVariantIter iter;
@@ -317,7 +368,7 @@ SecretServiceBridge::Impl::HandleGetProperty(const gchar* sender,
 
 
 void
-SecretServiceBridge::Impl::_ReplyOpenSession(GDBusMethodInvocation* invocation,
+SecretServiceBridge::Impl::_ReplyOpenSession(GDBusMethodInvocation* invocation, const gchar* sender,
 	GVariant* parameters)
 {
 	const gchar* algorithm = NULL;
@@ -332,12 +383,78 @@ SecretServiceBridge::Impl::_ReplyOpenSession(GDBusMethodInvocation* invocation,
 		return;
 	}
 
-	GVariant* output = g_variant_ref_sink(g_variant_new_array(
-		G_VARIANT_TYPE_BYTE, NULL, 0));
 	g_variant_unref(input);
 
+	char path[96];
+	snprintf(path, sizeof(path), "%s%u", kSessionPrefix,
+		(unsigned)fNextSession++);
+	GError* error = NULL;
+	guint id = g_dbus_connection_register_object(fConnection, path,
+		fNodeInfo->interfaces[2], &kVTable, this, NULL, &error);
+	if (id == 0) {
+		g_dbus_method_invocation_return_error(invocation, G_IO_ERROR,
+			G_IO_ERROR_FAILED, "Could not create session: %s",
+			error != NULL ? error->message : "unknown");
+		if (error != NULL)
+			g_error_free(error);
+		return;
+	}
+
+	Session session;
+	session.owner = sender;
+	session.registrationId = id;
+	fSessions[path] = session;
+
+	GVariant* output = g_variant_new_array(G_VARIANT_TYPE_BYTE, NULL, 0);
 	g_dbus_method_invocation_return_value(invocation,
-		g_variant_new("(vo)", output, kSecretServicePath));
+		g_variant_new("(vo)", g_variant_new_variant(output), path));
+}
+
+
+bool
+SecretServiceBridge::Impl::_HasSession(const char* path)
+{
+	return path != NULL && fSessions.find(path) != fSessions.end();
+}
+
+
+void
+SecretServiceBridge::Impl::_CloseSession(const char* path)
+{
+	std::map<std::string, Session>::iterator it = fSessions.find(path);
+	if (it == fSessions.end())
+		return;
+	g_dbus_connection_unregister_object(fConnection, it->second.registrationId);
+	fSessions.erase(it);
+}
+
+
+void
+SecretServiceBridge::Impl::_ReplyCloseSession(
+	GDBusMethodInvocation* invocation, const char* path)
+{
+	if (!_HasSession(path)) {
+		g_dbus_method_invocation_return_dbus_error(invocation,
+			"org.freedesktop.Secret.Error.NoSession", "No such session");
+		return;
+	}
+	g_dbus_method_invocation_return_value(invocation, NULL);
+	_CloseSession(path);
+}
+
+
+void
+SecretServiceBridge::Impl::SessionOwnerVanished(const char* name)
+{
+	std::map<std::string, Session>::iterator it = fSessions.begin();
+	while (it != fSessions.end()) {
+		std::map<std::string, Session>::iterator current = it++;
+		if (current->second.owner == name) {
+			g_dbus_connection_unregister_object(fConnection,
+				current->second.registrationId);
+			fSessions.erase(current);
+		}
+	}
 }
 
 
@@ -495,7 +612,7 @@ SecretServiceBridge::Impl::_UnlockKeyring(const BString& keyring)
 void
 SecretServiceBridge::Impl::_SearchKeyring(const BString& keyring,
 	const SsAttributeSet& query, GVariantBuilder* unlocked,
-	GVariantBuilder* locked)
+	GVariantBuilder* locked, bool listAll)
 {
 	if (!fKeyStore.IsKeyringUnlocked(keyring.String())
 		|| !_CallerMayRead(keyring))
@@ -518,7 +635,7 @@ SecretServiceBridge::Impl::_SearchKeyring(const BString& keyring,
 		ss_AttributeSetAdd(&stored, "xdg:schema",
 			"org.freedesktop.Secret.Service");
 
-		if (!ss_AttributesMatch(&query, &stored))
+		if (!listAll && !ss_AttributesMatch(&query, &stored))
 			continue;
 
 		char path[SS_MAX_NAME * 3 + 64];
@@ -588,6 +705,12 @@ SecretServiceBridge::Impl::_ReplyGetSecrets(
 	GVariant* paths = NULL;
 	const gchar* session = NULL;
 	g_variant_get(parameters, "(@ao&o)", &paths, &session);
+	if (!_HasSession(session)) {
+		g_variant_unref(paths);
+		g_dbus_method_invocation_return_dbus_error(invocation,
+			"org.freedesktop.Secret.Error.NoSession", "No such session");
+		return;
+	}
 	GVariantIter* iter = g_variant_iter_new(paths);
 
 	GVariantBuilder secrets;
@@ -617,7 +740,7 @@ SecretServiceBridge::Impl::_ReplyGetSecrets(
 					GVariant* params = g_variant_new_array(
 						G_VARIANT_TYPE_BYTE, NULL, 0);
 					GVariant* secret = g_variant_new("(o@ay@ays)",
-						kSecretServicePath, params, value, "text/plain");
+						session, params, value, "text/plain");
 					g_variant_builder_add(&secrets, "{o@(oayays)}",
 						itemPath, secret);
 					break;
@@ -739,13 +862,12 @@ SecretServiceBridge::Impl::_ReplyCollectionItems(
 {
 	SsAttributeSet query;
 	memset(&query, 0, sizeof(query));
-	ss_AttributeSetAdd(&query, "any", "item");
 
 	GVariantBuilder unlocked;
 	GVariantBuilder locked;
 	g_variant_builder_init(&unlocked, G_VARIANT_TYPE("ao"));
 	g_variant_builder_init(&locked, G_VARIANT_TYPE("ao"));
-	_SearchKeyring(keyring, query, &unlocked, &locked);
+	_SearchKeyring(keyring, query, &unlocked, &locked, true);
 
 	GVariantBuilder all;
 	g_variant_builder_init(&all, G_VARIANT_TYPE("ao"));
@@ -816,16 +938,13 @@ SecretServiceBridge::Impl::_ThreadLoop()
 
 	GDBusNodeInfo* nodeInfo = g_dbus_node_info_new_for_xml(kServiceXml,
 		&error);
+	fNodeInfo = nodeInfo;
 	if (nodeInfo == NULL) {
 		fprintf(stderr, "SecretServiceBridge: bad interface XML\n");
 		g_object_unref(fConnection);
 		fConnection = NULL;
 		return;
 	}
-
-	static const GDBusInterfaceVTable kVTable = {
-		_on_method_call, _on_get_property, NULL, { 0 }
-	};
 
 	fRegistrationId = g_dbus_connection_register_object(fConnection,
 		kSecretServicePath, nodeInfo->interfaces[0], &kVTable, this, NULL,
@@ -855,6 +974,11 @@ SecretServiceBridge::Impl::_ThreadLoop()
 		}
 	}
 
+	fNameWatchId = g_dbus_connection_signal_subscribe(fConnection,
+		"org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+		"/org/freedesktop/DBus", NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+		_on_name_owner_changed, this, NULL);
+
 	GDBusProxy* proxy = g_dbus_proxy_new_sync(fConnection,
 		G_DBUS_PROXY_FLAGS_NONE, NULL, "org.freedesktop.DBus",
 		"/org/freedesktop/DBus", "org.freedesktop.DBus", NULL, &error);
@@ -874,6 +998,13 @@ SecretServiceBridge::Impl::_ThreadLoop()
 	}
 
 	g_main_loop_run(fLoop);
+
+	if (fNameWatchId != 0)
+		g_dbus_connection_signal_unsubscribe(fConnection, fNameWatchId);
+	fNameWatchId = 0;
+	while (!fSessions.empty())
+		_CloseSession(fSessions.begin()->first.c_str());
+	fNodeInfo = NULL;
 
 	if (fRegistrationId != 0)
 		g_dbus_connection_unregister_object(fConnection, fRegistrationId);
