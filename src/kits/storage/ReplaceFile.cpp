@@ -54,6 +54,9 @@ replace_file_contents(const char* path, const void* data, size_t size)
 	if (status == B_OK && ftruncate(fd, size) != 0)
 		status = -errno;
 
+	if (status == B_OK && fdatasync(fd) != 0)
+		status = -errno;
+
 	close(fd);
 	return status;
 }
