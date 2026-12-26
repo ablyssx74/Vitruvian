@@ -265,6 +265,20 @@ KeyboardDevice::Stop()
 
 	fActive = false;
 
+	if (fThread >= 0) {
+		if (find_thread(NULL) == fThread) {
+			// Stop() reached via this control thread's own cleanup path
+			// (self removal through fOwner->_RemoveDevice()); joining
+			// ourselves here would deadlock forever, and the thread is
+			// already unwinding back to its own return statement.
+		} else {
+			// the control loop wakes at least every 100 ms and rechecks
+			// fActive
+			status_t dummy;
+			wait_for_thread(fThread, &dummy);
+		}
+	}
+
 	// Release any modifiers this node was holding before tearing xkb down,
 	// so a re-open or unplug cannot leave Shift latched in apps.
 	_WithdrawSeatModifiers();
@@ -292,20 +306,6 @@ KeyboardDevice::Stop()
 	if (fFD >= 0) {
 		close(fFD);
 		fFD = -1;
-	}
-
-	if (fThread >= 0) {
-		if (find_thread(NULL) == fThread) {
-			// Stop() reached via this control thread's own cleanup path
-			// (self removal through fOwner->_RemoveDevice()); joining
-			// ourselves here would deadlock forever, and the thread is
-			// already unwinding back to its own return statement.
-		} else {
-			suspend_thread(fThread);
-			resume_thread(fThread);
-			status_t dummy;
-			wait_for_thread(fThread, &dummy);
-		}
 	}
 }
 

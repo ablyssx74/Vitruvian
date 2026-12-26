@@ -787,6 +787,20 @@ MouseDevice::Stop()
 
 	fActive = false;
 
+	if (fThread >= 0) {
+		if (find_thread(NULL) == fThread) {
+			// Stop() reached via this control thread's own cleanup path
+			// (self removal through fTarget._RemoveDevice()); joining
+			// ourselves here would deadlock forever, and the thread is
+			// already unwinding back to its own return statement.
+		} else {
+			// both control loops wake at least every 100 ms and recheck
+			// fActive
+			status_t dummy;
+			wait_for_thread(fThread, &dummy);
+		}
+	}
+
 	if (fEpollFd >= 0) {
 		close(fEpollFd);
 		fEpollFd = -1;
@@ -809,21 +823,6 @@ MouseDevice::Stop()
 	if (fLibinput != NULL) {
 		libinput_unref(fLibinput);
 		fLibinput = NULL;
-	}
-
-	if (fThread >= 0) {
-		if (find_thread(NULL) == fThread) {
-			// Stop() reached via this control thread's own cleanup path
-			// (self removal through fTarget._RemoveDevice()); joining
-			// ourselves here would deadlock forever, and the thread is
-			// already unwinding back to its own return statement.
-		} else {
-			suspend_thread(fThread);
-			resume_thread(fThread);
-
-			status_t dummy;
-			wait_for_thread(fThread, &dummy);
-		}
 	}
 }
 

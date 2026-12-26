@@ -212,18 +212,16 @@ TabletDevice::Stop()
 	TD_CALLED();
 
 	fActive = false;
-		// this will stop the thread as soon as it reads the next packet
+		// the control loop rechecks this every transfer interval
 
-	close(fDevice);
-	fDevice = -1;
-
-	if (fThread >= 0) {
-		// unblock the thread, which might wait on a semaphore.
-		suspend_thread(fThread);
-		resume_thread(fThread);
-
+	if (fThread >= 0 && find_thread(NULL) != fThread) {
 		status_t dummy;
 		wait_for_thread(fThread, &dummy);
+	}
+
+	if (fDevice >= 0) {
+		close(fDevice);
+		fDevice = -1;
 	}
 }
 
@@ -302,6 +300,9 @@ TabletDevice::_ControlThread()
 
 		snooze_until(nextTransferTime, B_SYSTEM_TIMEBASE);
 		nextTransferTime += kTransferDelay;
+
+		if (!fActive)
+			break;
 
 		if (ioctl(fDevice, MS_READ, &movements, sizeof(movements)) != B_OK) {
 			LOG_ERR("Tablet device exiting, %s\n", strerror(errno));
