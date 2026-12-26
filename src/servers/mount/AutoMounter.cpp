@@ -26,6 +26,7 @@
 #include <driver_settings.h>
 
 #include <Alert.h>
+#include <Invoker.h>
 #include <AutoLocker.h>
 #include <Catalog.h>
 #include <Debug.h>
@@ -58,6 +59,8 @@
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "AutoMounter"
 
+
+static const uint32 kMountFlagsReply = 'mflr';
 
 static const char* kAutoCreatedMarker = "_HaikuAutoCreated";
 static const char* kMountServerSettings = "mount_server";
@@ -106,7 +109,7 @@ deny_request(BMessage* message)
 		return;
 
 	BMessage reply(B_REPLY);
-	reply.AddInt32("error", B_PERMISSION_DENIED);
+	reply.AddInt32("error", B_NOT_ALLOWED);
 	message->SendReply(&reply);
 }
 
@@ -116,7 +119,8 @@ public:
 								MountVisitor(mount_mode normalMode,
 									mount_mode removableMode,
 									bool initialRescan, BMessage& previous,
-									partition_id deviceID);
+									partition_id deviceID,
+									AutoMounter* mounter, bool askFlags);
 	virtual						~MountVisitor()
 									{}
 
@@ -133,6 +137,8 @@ private:
 			bool				fInitialRescan;
 			BMessage&			fPrevious;
 			partition_id		fOnlyOnDeviceID;
+			AutoMounter*		fMounter;
+			bool				fAskFlags;
 };
 
 
@@ -192,13 +198,16 @@ private:
 
 
 MountVisitor::MountVisitor(mount_mode normalMode, mount_mode removableMode,
-		bool initialRescan, BMessage& previous, partition_id deviceID)
+		bool initialRescan, BMessage& previous, partition_id deviceID,
+		AutoMounter* mounter, bool askFlags)
 	:
 	fNormalMode(normalMode),
 	fRemovableMode(removableMode),
 	fInitialRescan(initialRescan),
 	fPrevious(previous),
-	fOnlyOnDeviceID(deviceID)
+	fOnlyOnDeviceID(deviceID),
+	fMounter(mounter),
+	fAskFlags(askFlags)
 {
 }
 
@@ -257,11 +266,11 @@ MountVisitor::Visit(BPartition* partition, int32 level)
 	}
 
 	uint32 mountFlags;
-	if (!fInitialRescan) {
+	if (!fInitialRescan || fAskFlags) {
 		// Ask the user about mount flags if this is not the
 		// initial scan.
-		if (!AutoMounter::_SuggestMountFlags(partition, &mountFlags))
-			return false;
+		fMounter->_MountPartition(partition, owner, false);
+		return false;
 	} else {
 		BString mountFlagsKey(path.Path());
 		mountFlagsKey << kMountFlagsKeyExtension;
@@ -535,9 +544,11 @@ AutoMounter::MessageReceived(BMessage* message)
 				break;
 			}
 
-			// No mount flags dialog inside the looper: use the stored
-			// flags, defaulting to a plain mount.
-			_MountVolumes(kAllVolumes, kAllVolumes, true);
+			_MountVolumes(kAllVolumes, kAllVolumes, true, B_INVALID_DEV, true);
+			break;
+
+		case kMountFlagsReply:
+			_MountFlagsReply(message);
 			break;
 
 		case B_DEVICE_UPDATE:
@@ -660,7 +671,7 @@ AutoMounter::QuitRequested()
 
 void
 AutoMounter::_MountVolumes(mount_mode normal, mount_mode removable,
-	bool initialRescan, partition_id deviceID)
+	bool initialRescan, partition_id deviceID, bool askFlags)
 {
 	if (normal == kNoVolumes && removable == kNoVolumes)
 		return;
@@ -680,13 +691,14 @@ AutoMounter::_MountVolumes(mount_mode normal, mount_mode removable,
 		}
 	}
 
-	MountVisitor visitor(normal, removable, initialRescan, fSettings, deviceID);
+	MountVisitor visitor(normal, removable, initialRescan, fSettings, deviceID,
+		this, askFlags);
 	devices.VisitEachPartition(&visitor);
 }
 
 
 void
-AutoMounter::_MountVolume(const BMessage* message) const
+AutoMounter::_MountVolume(const BMessage* message)
 {
 	// Kernel-attested uid, stamped by nexus on the originally-delivered
 	// message. (uid_t)-1 means it never crossed a port, so reject rather
@@ -714,14 +726,80 @@ AutoMounter::_MountVolume(const BMessage* message) const
 		return;
 	}
 
+	_MountPartition(partition, owner, true);
+}
+
+
+void
+AutoMounter::_MountPartition(BPartition* partition, uid_t owner, bool notify)
+{
 	uint32 mountFlags;
-	if (!_SuggestMountFlags(partition, &mountFlags)) {
-		_NotifyMountError(B_TRANSLATE("volume"), B_ERROR);
+	if (_SuggestMountFlags(partition, &mountFlags)) {
+		BMessage* reply = new BMessage(kMountFlagsReply);
+		reply->AddInt64("id", partition->ID());
+		reply->AddUInt32("owner", owner);
+		reply->AddBool("notify", notify);
+
+		BString string;
+		string.SetToFormat(B_TRANSLATE("Mounting volume '%s'\n\n"),
+			partition->ContentName().String());
+		string << B_TRANSLATE("The file system on this volume is not the "
+			"Be file system. It is recommended to mount it in read-only "
+			"mode, to prevent unintentional data loss because of bugs "
+			"in V\\OS.");
+
+		BAlert* alert = new BAlert(B_TRANSLATE("Mount warning"),
+			string.String(), B_TRANSLATE("Mount read/write"),
+			B_TRANSLATE("Cancel"), B_TRANSLATE("Mount read-only"),
+			B_WIDTH_FROM_WIDEST, B_WARNING_ALERT);
+		alert->SetShortcut(1, B_ESCAPE);
+		alert->Go(new BInvoker(reply, this));
 		return;
 	}
 
-	// Grab a human-readable name before the partition object potentially
-	// becomes unavailable on mount failure.
+	_DoMount(partition, mountFlags, owner, notify);
+}
+
+
+void
+AutoMounter::_MountFlagsReply(BMessage* message)
+{
+	int32 which;
+	int64 rawId;
+	uint32 owner;
+	bool notify = false;
+	if (message->FindInt32("which", &which) != B_OK
+		|| message->FindInt64("id", &rawId) != B_OK
+		|| message->FindUInt32("owner", &owner) != B_OK) {
+		return;
+	}
+	message->FindBool("notify", &notify);
+
+	if (which == 1)
+		return;
+
+	BDiskDeviceRoster roster;
+	BPartition* partition;
+	BDiskDevice device;
+	status_t status = roster.GetPartitionWithID((partition_id)rawId, &device,
+		&partition);
+	if (status != B_OK) {
+		if (notify)
+			_NotifyMountError(B_TRANSLATE("volume"), status);
+		return;
+	}
+	if (partition->IsMounted())
+		return;
+
+	_DoMount(partition, which == 2 ? B_MOUNT_READ_ONLY : 0, (uid_t)owner,
+		notify);
+}
+
+
+void
+AutoMounter::_DoMount(BPartition* partition, uint32 mountFlags, uid_t owner,
+	bool notify)
+{
 	BString volumeName = partition->ContentName();
 	if (volumeName.IsEmpty())
 		volumeName = partition->Name();
@@ -734,7 +812,7 @@ AutoMounter::_MountVolume(const BMessage* message) const
 		volumeName = B_TRANSLATE("volume");
 
 	status_t status = partition->Mount(NULL, mountFlags, NULL, owner);
-	if (status < B_OK)
+	if (status < B_OK && notify)
 		_NotifyMountError(volumeName.String(), status);
 }
 
@@ -1229,6 +1307,7 @@ AutoMounter::_GetSettings(BMessage *message)
 }
 
 
+// Returns true when the user has to be asked; otherwise *_flags is final.
 /*static*/ bool
 AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 {
@@ -1255,36 +1334,8 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 		askReadOnly = false;
 	}
 
-	if (askReadOnly) {
-		// Suggest to the user to mount read-only until support is mature.
-		BString string;
-		string.SetToFormat(B_TRANSLATE("Mounting volume '%s'\n\n"),
-			partition->ContentName().String());
-
-		string << B_TRANSLATE("The file system on this volume is not the "
-			"Be file system. It is recommended to mount it in read-only "
-			"mode, to prevent unintentional data loss because of bugs "
-			"in V\\OS.");
-
-		BAlert* alert = new BAlert(B_TRANSLATE("Mount warning"),
-			string.String(), B_TRANSLATE("Mount read/write"),
-			B_TRANSLATE("Cancel"), B_TRANSLATE("Mount read-only"),
-			B_WIDTH_FROM_WIDEST, B_WARNING_ALERT);
-		alert->SetShortcut(1, B_ESCAPE);
-		int32 choice = alert->Go();
-		switch (choice) {
-			case 0:
-				break;
-			case 1:
-				return false;
-			case 2:
-				mountFlags |= B_MOUNT_READ_ONLY;
-				break;
-		}
-	}
-
 	*_flags = mountFlags;
-	return true;
+	return askReadOnly;
 }
 
 

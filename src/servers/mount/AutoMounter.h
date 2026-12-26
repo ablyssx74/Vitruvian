@@ -39,8 +39,15 @@ private:
 			void				_MountVolumes(mount_mode normal,
 									mount_mode removable,
 									bool initialRescan = false,
-									partition_id deviceID = B_INVALID_DEV);
-			void				_MountVolume(const BMessage* message) const;
+									partition_id deviceID = B_INVALID_DEV,
+									bool askFlags = false);
+			void				_MountVolume(const BMessage* message);
+			void				_MountPartition(BPartition* partition,
+									uid_t owner, bool notify);
+			void				_MountFlagsReply(BMessage* message);
+			void				_DoMount(BPartition* partition,
+									uint32 mountFlags, uid_t owner,
+									bool notify);
 	static	void				_NotifyMountError(const char* volumeName,
 									status_t status);
 			status_t			_UnmountAndEjectVolume(BPartition* partition,
