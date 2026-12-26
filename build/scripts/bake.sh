@@ -58,9 +58,8 @@ Boot options:
   --smp=N                Give the VM N CPUs (e.g. 1 to expose one-CPU races)
 
 Build options:
-  --image-type=TYPE      Image type(s), comma-separated: raw, iso, raspberry, rpi-arm32,
-                          rockchip, allwinner, allwinner-h3, beagle,
-                          beaglebone, nxp, amlogic, visionfive2, licheerv
+  --image-type=TYPE      Image type(s), comma-separated; run --list-boards
+                          for the list.
   --run-qemu             Boot image in QEMU after build
   --output-dir=DIR       Copy all artifacts (images + debs) to DIR and
                           generate MANIFEST there. Used by the nightly
@@ -265,10 +264,13 @@ cmd_build() {
     for _t in $_types_csv; do
         case "$_t" in
             raw|iso) _t_arch="" ;;
-            raspberry|rockchip|allwinner|beagle|nxp|amlogic) _t_arch="arm64" ;;
-            rpi-arm32|allwinner-h3|beaglebone)               _t_arch="arm32" ;;
-            visionfive2|licheerv)                            _t_arch="riscv64" ;;
-            *) die "Invalid image type: $_t. Use --list-boards to see available types." ;;
+            *)
+                _t_arch="$(board_config "$_t" arch)"
+                # A board the table lists without an image creator dies here,
+                # before the build, not after it.
+                _creator="$(board_config "$_t" creator)"
+                [ -n "$_creator" ] || die "no image creator for board: $_t"
+                ;;
         esac
         if [ -n "$_t_arch" ]; then
             if [ -n "$_forced_arch" ] && [ "$_forced_arch" != "$_t_arch" ]; then
@@ -324,11 +326,19 @@ cmd_build() {
             iso)
                 create_iso "$BASEDIR" "$ARCH"
                 ;;
-            raspberry|rpi-arm32)
-                create_raspberry "$BASEDIR" "$_t"
-                ;;
-            rockchip|allwinner|allwinner-h3|beagle|beaglebone|nxp|amlogic|visionfive2|licheerv)
-                create_uboot_board "$BASEDIR" "$_t"
+            *)
+                _creator="$(board_config "$_t" creator)"
+                case "$_creator" in
+                    raspberry)
+                        create_raspberry "$BASEDIR" "$_t"
+                        ;;
+                    uboot)
+                        create_uboot_board "$BASEDIR" "$_t"
+                        ;;
+                    *)
+                        die "no image creator for board: $_t (creator: $_creator)"
+                        ;;
+                esac
                 ;;
         esac
     done
@@ -431,17 +441,8 @@ cmd_boot() {
         disk)
             [ -n "$_disk_image" ] || die "--image-type=disk requires --disk-image=PATH"
             ;;
-        raspberry|rockchip|allwinner|beagle|nxp|amlogic)
-            ARCH="arm64"
-            ;;
-        rpi-arm32|allwinner-h3|beaglebone)
-            ARCH="arm32"
-            ;;
-        visionfive2|licheerv)
-            ARCH="riscv64"
-            ;;
         *)
-            die "Unknown image type: $_image_type"
+            ARCH="$(board_config "$_image_type" arch)"
             ;;
     esac
 

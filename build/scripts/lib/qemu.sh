@@ -235,51 +235,46 @@ run_qemu() {
                 -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
                 -device virtio-net-pci,netdev=mynet
             ;;
-        rockchip|allwinner|beagle|nxp|amlogic)
-            _raw="$_basedir/output/vos-$_image_type.raw"
-            [ -f "$_raw" ] || die "$_image_type image not found: $_raw"
-
-            log_warn "QEMU boot for $_image_type boards is not fully supported."
-            log_warn "These images are designed for real hardware."
-            log_info "Attempting generic arm64 virt boot..."
-            qemu-system-aarch64 \
-                -m 2048 -smp "${VOS_QEMU_SMP:-2}" \
-                -machine virt -cpu cortex-a72 \
-                -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd \
-                -drive file="$_raw",format=raw,if=virtio \
-                -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
-                -device virtio-net-pci,netdev=mynet
-            ;;
-        allwinner-h3|beaglebone)
-            _raw="$_basedir/output/vos-$_image_type.raw"
-            [ -f "$_raw" ] || die "$_image_type image not found: $_raw"
-
-            log_warn "QEMU boot for $_image_type boards is not fully supported."
-            log_warn "These images are designed for real hardware."
-            log_info "Attempting generic arm32 virt boot..."
-            qemu-system-arm \
-                -m 1024 -smp "${VOS_QEMU_SMP:-1}" \
-                -machine virt -cpu cortex-a15 \
-                -drive file="$_raw",format=raw,if=virtio \
-                -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
-                -device virtio-net-pci,netdev=mynet
-            ;;
-        visionfive2|licheerv)
-            _raw="$_basedir/output/vos-$_image_type.raw"
-            [ -f "$_raw" ] || die "$_image_type image not found: $_raw"
-
-            log_warn "QEMU boot for $_image_type boards is not fully supported."
-            log_warn "These images are designed for real hardware."
-            log_info "Attempting generic riscv64 virt boot..."
-            qemu-system-riscv64 \
-                -m 2048 -smp "${VOS_QEMU_SMP:-2}" \
-                -machine virt \
-                -drive file="$_raw",format=raw,if=virtio \
-                -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
-                -device virtio-net-pci,netdev=mynet
-            ;;
         *)
-            die "Unknown image type for QEMU: $_image_type"
+            # Board image: the table in boards.sh decides the architecture,
+            # and with it which generic virt machine can take the raw image.
+            _board_arch="$(board_config "$_image_type" arch)"
+            _raw="$_basedir/output/vos-$_image_type.raw"
+            [ -f "$_raw" ] || die "$_image_type image not found: $_raw"
+
+            log_warn "QEMU boot for $_image_type boards is not fully supported."
+            log_warn "These images are designed for real hardware."
+            log_info "Attempting generic $_board_arch virt boot..."
+            case "$_board_arch" in
+                arm64)
+                    qemu-system-aarch64 \
+                        -m 2048 -smp "${VOS_QEMU_SMP:-2}" \
+                        -machine virt -cpu cortex-a72 \
+                        -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd \
+                        -drive file="$_raw",format=raw,if=virtio \
+                        -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
+                        -device virtio-net-pci,netdev=mynet
+                    ;;
+                arm32)
+                    qemu-system-arm \
+                        -m 1024 -smp "${VOS_QEMU_SMP:-1}" \
+                        -machine virt -cpu cortex-a15 \
+                        -drive file="$_raw",format=raw,if=virtio \
+                        -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
+                        -device virtio-net-pci,netdev=mynet
+                    ;;
+                riscv64)
+                    qemu-system-riscv64 \
+                        -m 2048 -smp "${VOS_QEMU_SMP:-2}" \
+                        -machine virt \
+                        -drive file="$_raw",format=raw,if=virtio \
+                        -netdev user,id=mynet,hostfwd=tcp::2222-:22 \
+                        -device virtio-net-pci,netdev=mynet
+                    ;;
+                *)
+                    die "no QEMU machine for $_image_type (arch: $_board_arch)"
+                    ;;
+            esac
             ;;
     esac
 }

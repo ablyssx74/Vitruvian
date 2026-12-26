@@ -1665,6 +1665,27 @@ apt-get autoremove -y --purge" || die "uboot chroot bash-c failed"
 
     log_step "Copying device trees..."
     sudo mkdir -p "$_mnt/boot/dtbs"
+    # dtb_all=<vendor> ships that whole vendor directory, not just
+    # dtb_files; boot_dtb below still pins this board's own DTB.
+    _dtb_all="$(board_config "$_board" dtb_all 2>/dev/null)"
+    if [ -n "$_dtb_all" ]; then
+        _dtb_all_src=""
+        for _cand in \
+            "$_mnt/usr/lib/linux-image-$_kver/$_dtb_all" \
+            "$_mnt/usr/lib/modules/$_kver/dtb/$_dtb_all"; do
+            if [ -d "$_cand" ]; then
+                _dtb_all_src="$_cand"
+                break
+            fi
+        done
+        if [ -n "$_dtb_all_src" ]; then
+            sudo mkdir -p "$_mnt/boot/dtbs/$_dtb_all"
+            sudo cp -a "$_dtb_all_src/." "$_mnt/boot/dtbs/$_dtb_all/"
+            log_info "  copied all $_dtb_all DTBs ($(find "$_dtb_all_src" -name '*.dtb' | wc -l) files)"
+        else
+            log_warn "  dtb directory not found: $_dtb_all (tried linux-image-$_kver and modules/$_kver/dtb)"
+        fi
+    fi
     for _dtb in $_dtb_files; do
         # trixie: /usr/lib/linux-image-<ver>/... (signed image pkg).
         # testing (Debian 14 packaging): /usr/lib/modules/<ver>/dtb/...

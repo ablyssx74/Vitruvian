@@ -244,114 +244,41 @@ get_iso_image_packages() {
     esac
 }
 
+# The system line every generated image carries. raw/ISO and board images
+# append their own kernel, boot and firmware packages after it, so the line
+# is written once here instead of once per image type and per board.
+_image_system_packages() {
+    printf '%s' "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server"
+}
+
 get_raw_image_packages() {
     _arch="$1"
     case "$_arch" in
         amd64)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " $(get_kernel_package amd64) grub-common grub2-common" \
-                " grub-efi-amd64-bin grub-efi-ia32-bin grub-pc-bin xfsprogs"
+            _tail=" $(get_kernel_package amd64) grub-common grub2-common grub-efi-amd64-bin grub-efi-ia32-bin grub-pc-bin xfsprogs"
             ;;
         arm64)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " $(get_kernel_package arm64) grub-common grub2-common grub-efi-arm64 grub-efi-arm64-bin xfsprogs"
+            _tail=" $(get_kernel_package arm64) grub-common grub2-common grub-efi-arm64 grub-efi-arm64-bin xfsprogs"
             ;;
         arm32)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " $(get_kernel_package arm32) xfsprogs"
+            _tail=" $(get_kernel_package arm32) xfsprogs"
             ;;
         riscv64)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " $(get_kernel_package riscv64) grub-common grub2-common grub-efi-riscv64 grub-efi-riscv64-bin xfsprogs"
+            _tail=" $(get_kernel_package riscv64) grub-common grub2-common grub-efi-riscv64 grub-efi-riscv64-bin xfsprogs"
             ;;
         *)
             die "No raw image package list for architecture: $_arch"
             ;;
     esac
+    printf '%s%s' "$(_image_system_packages)" "$_tail"
 }
 
-# Board images get the same system as raw/ISO images minus GRUB, plus the board's own boot
-# and firmware packages from _board_extra_packages.
+# Board images get the same system as raw/ISO images minus GRUB, plus the
+# board's own kernel, U-Boot and firmware packages from the boards.sh table.
 get_board_packages() {
     _board="$1"
-    case "$_board" in
-        raspberry|rockchip|allwinner|beagle|nxp|amlogic) _bp_arch=arm64 ;;
-        rpi-arm32|allwinner-h3|beaglebone) _bp_arch=arm32 ;;
-        visionfive2|licheerv) _bp_arch=riscv64 ;;
-        *) die "No board package list for: $_board" ;;
-    esac
+    _bp_arch="$(board_config "$_board" arch)"
+    _bp_tail="$(board_config "$_board" packages)"
     get_base_packages "$_bp_arch" | tr ' ' '\n' | grep -v '^grub' | tr '\n' ' '
-    _board_extra_packages "$_board"
-}
-
-_board_extra_packages() {
-    _board="$1"
-    case "$_board" in
-        raspberry)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-arm64 linux-headers-arm64 raspi-firmware dosfstools rsync firmware-brcm80211 bluez-firmware"
-            ;;
-        rpi-arm32)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-armmp linux-headers-armmp raspi-firmware dosfstools rsync firmware-brcm80211 bluez-firmware"
-            ;;
-        rockchip)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-arm64 linux-headers-arm64 u-boot-rockchip dosfstools rsync firmware-brcm80211 bluez-firmware"
-            ;;
-        allwinner)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-arm64 linux-headers-arm64 u-boot-sunxi dosfstools rsync libgl1-mesa-dri"
-            ;;
-        allwinner-h3)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-armmp u-boot-sunxi dosfstools rsync"
-            ;;
-        beagle)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-arm64 u-boot-sitara-binaries dosfstools rsync"
-            ;;
-        beaglebone)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-armmp u-boot-beaglebone dosfstools rsync"
-            ;;
-        nxp)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-arm64 dosfstools rsync"  # u-boot-imx is armhf-only
-            ;;
-        amlogic)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-arm64 linux-headers-arm64 dosfstools rsync"
-            # No Debian Amlogic U-Boot since bookworm; fip.sh builds the blob.
-            # linux-headers-arm64 is load-bearing: nexus-dkms' preinst
-            # interlock refuses to unpack without a headers tree under
-            # /usr/src (2026-10-17 amlogic leg 20261017T171747Z-3395292).
-            ;;
-        visionfive2)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-riscv64 linux-headers-riscv64 u-boot-starfive dosfstools rsync"
-            ;;
-        licheerv)
-            printf '%s' \
-                "systemd systemd-sysv dbus-user-session polkitd pkexec sudo accountsservice libpam-pwquality libpwquality-tools libpwquality-dev systemd-timesyncd locales console-setup keyboard-configuration xdg-user-dirs ca-certificates iputils-ping vim net-tools iproute2 openssh-server" \
-                " linux-image-riscv64 linux-headers-riscv64 dosfstools rsync"
-            ;;
-        *)
-            die "No board package list for: $_board"
-            ;;
-    esac
+    printf '%s %s' "$(_image_system_packages)" "$_bp_tail"
 }
