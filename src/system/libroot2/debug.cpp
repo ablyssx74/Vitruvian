@@ -495,6 +495,11 @@ __fault_launch(int sig, void* address)
 	FaultWriteString(number);
 	FaultWriteString("\n");
 
+	// A fault inside the loader or the unwinder can hold the locks the
+	// record needs; SIGALRM ends the process with a signal status instead.
+	if (sFaultLaunch.supervised)
+		alarm(3);
+
 	if (sFaultLaunch.supervised && sFaultLaunch.recordPath[0] != '\0') {
 		int fd = open(sFaultLaunch.recordPath,
 			O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
@@ -515,6 +520,8 @@ __fault_launch(int sig, void* address)
 			close(fd);
 		}
 	}
+
+	alarm(0);
 
 	if (sFaultLaunch.action == sFaultLaunch.kWait) {
 		FaultWriteString("Waiting for debugger. Attach with: gdb -p ");
