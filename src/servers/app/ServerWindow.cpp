@@ -54,6 +54,7 @@
 #include <ShapePrivate.h>
 #include <ServerProtocolStructs.h>
 #include <NexusNamespace.h>
+#include <DataIO.h>
 #include <StackOrHeapArray.h>
 #include <ViewPrivate.h>
 #include <WindowInfo.h>
@@ -998,11 +999,13 @@ ServerWindow::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				Title()));
 
 			int32 size;
-			if (fWindow.IsSet() && link.Read<int32>(&size) == B_OK) {
-				char buffer[size];
-				if (link.Read(buffer, size) == B_OK) {
+			if (fWindow.IsSet() && link.Read<int32>(&size) == B_OK
+				&& size > 0 && size <= 64 * 1024) {
+				BStackOrHeapArray<char, 1024> buffer(size);
+				if (buffer.IsValid() && link.Read(buffer, size) == B_OK) {
 					BMessage settings;
-					if (settings.Unflatten(buffer) == B_OK)
+					BMemoryIO stream(buffer, size);
+					if (settings.Unflatten(&stream) == B_OK)
 						fDesktop->SetWindowDecoratorSettings(
 							fWindow.Get(), settings);
 				}
