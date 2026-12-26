@@ -952,13 +952,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				link.Read<int32>(&subPicturesCount);
 				for (int32 i = 0; i < subPicturesCount; i++) {
 					int32 token = -1;
-					link.Read<int32>(&token);
+					if (link.Read<int32>(&token) != B_OK)
+						break;
 
 					BAutolock _(fMapLocker);
 					if (ServerPicture* subPicture = _FindPicture(token))
 						picture->NestPicture(subPicture);
 				}
 				status = picture->ImportData(link);
+				if (status != B_OK)
+					picture->SetOwner(NULL);
 			}
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
@@ -1266,7 +1269,9 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				&& link.Read<color_space>(&colorspace) == B_OK
 				&& link.Read<int32>(&bytesPerRow) == B_OK
 				&& link.Read<int32>(&size) == B_OK
-				&& size > 0) {
+				&& size > 0 && size <= 256 * 256 * 4
+				&& bytesPerRow > 0 && cursorRect.IsValid()
+				&& cursorRect.Width() <= 255 && cursorRect.Height() <= 255) {
 
 				BStackOrHeapArray<uint8, 256> byteArray(size);
 				if (!byteArray.IsValid()) {
@@ -1704,14 +1709,19 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			uint16 familyID, styleID;
-			char* fontPath;
-			uint16 index, instance;
-			link.ReadString(&fontPath);
-			link.Read<uint16>(&index);
-			link.Read<uint16>(&instance);
+			char* fontPath = NULL;
+			uint16 index = 0, instance = 0;
+			status_t status = link.ReadString(&fontPath);
+			if (status == B_OK)
+				status = link.Read<uint16>(&index);
+			if (status == B_OK)
+				status = link.Read<uint16>(&instance);
 
-			status_t status = fAppFontManager->AddUserFontFromFile(fontPath, index, instance,
-				familyID, styleID);
+			if (status == B_OK) {
+				status = fAppFontManager->AddUserFontFromFile(fontPath, index,
+					instance, familyID, styleID);
+			}
+			free(fontPath);
 
 			if (status != B_OK) {
 				fLink.StartMessage(status);
