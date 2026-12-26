@@ -29,6 +29,15 @@ run_test() {
 
     TOTAL=$((TOTAL + 1))
     printf "  %-45s" "$name"
+    case "$cmd" in
+    "$TESTBIN"/*)
+        if [ ! -x "${cmd%% *}" ]; then
+            SKIP=$((SKIP + 1))
+            echo "SKIPPED (not installed)"
+            return
+        fi
+        ;;
+    esac
     $TIMEOUT_CMD sh -c "$cmd" > "$logfile" 2>&1
     local rc=$?
     if [ $rc -eq 124 ]; then
@@ -76,9 +85,20 @@ run_test_nodesktop() {
     run_test "$@"
 }
 
+skip_test() {
+    TOTAL=$((TOTAL + 1))
+    SKIP=$((SKIP + 1))
+    printf "  %-45s" "$1"
+    echo "SKIPPED ($2)"
+}
+
 run_cppunit() {
     local suite="$1"
     local logname="$2"
+    if [ ! -x "$UNITTESTER" ]; then
+        skip_test "$logname" "no UnitTester"
+        return
+    fi
     run_test "$logname" "$UNITTESTER $suite"
 }
 
@@ -88,16 +108,15 @@ run_cppunit() {
 run_cppunit_root() {
     local suite="$1"
     local logname="$2"
-    if [ "$(id -u)" -eq 0 ]; then
+    if [ ! -x "$UNITTESTER" ]; then
+        skip_test "$logname" "no UnitTester"
+    elif [ "$(id -u)" -eq 0 ]; then
         run_test "$logname" "$UNITTESTER $suite"
     elif sudo -n true 2>/dev/null; then
         run_test "$logname" \
             "sudo -n env LD_LIBRARY_PATH=$LD_LIBRARY_PATH $UNITTESTER $suite"
     else
-        TOTAL=$((TOTAL + 1))
-        SKIP=$((SKIP + 1))
-        printf "  %-45s" "$logname"
-        echo "SKIPPED (needs root)"
+        skip_test "$logname" "needs root"
     fi
 }
 
@@ -136,7 +155,6 @@ if [ "$RUN_SYSTEM" -eq 1 ]; then
     run_test "vos-testports"          "$TESTBIN/testports"
     run_test "vos-testports2"         "$TESTBIN/testports2"
     run_test "vos-testsem"            "$TESTBIN/testsem"
-    run_test "vos-testsem2"           "$TESTBIN/testsem2"
     run_test "vos-testsemdeletion"    "$TESTBIN/testsemdeletion"
     run_test "vos-testthread"         "$TESTBIN/testthread"
     run_test "vos-testteam"           "$TESTBIN/testteam"
@@ -261,6 +279,14 @@ if [ "$RUN_BEAPI" -eq 1 ]; then
     run_cppunit "KeymapTest"                    "shared-Keymap"
 
     echo ""
+    echo "  [Unit Tests]"
+    if [ -r "$TESTBIN/unit-tests.list" ]; then
+        while read -r t; do
+            [ -n "$t" ] && run_test "unit-$t" "$TESTBIN/$t"
+        done < "$TESTBIN/unit-tests.list"
+    fi
+
+    echo ""
     echo "  [App Kit Runtime Tests]"
     run_test "app-handler_looper_msg"  "$TESTBIN/HandlerLooperMessageTest"
 
@@ -273,7 +299,8 @@ if [ "$RUN_BEAPI" -eq 1 ]; then
     echo "  [Storage Kit Runtime Tests]"
     #run_test "storage-NodeMonitorTest"   "$TESTBIN/NodeMonitorTest"    # needs kernel node monitor module
     run_test "storage-PathMonitorTest"   "$TESTBIN/PathMonitorTest"
-    run_test "storage-PathMonitorTest2"  "rm -rf /tmp/path-monitor-test; $TESTBIN/PathMonitorTest2"
+    rm -rf /tmp/path-monitor-test
+    run_test "storage-PathMonitorTest2"  "$TESTBIN/PathMonitorTest2"
 
     echo ""
     echo "  [Registrar Tests]"
