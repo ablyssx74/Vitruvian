@@ -991,7 +991,9 @@ snooze(bigtime_t time)
 	if (time <= 0)
 		return B_OK;
 
-	return snooze_until(system_time() + time, B_SYSTEM_TIMEBASE);
+	bigtime_t now = system_time();
+	return snooze_until(time > INT64_MAX - now ? INT64_MAX : now + time,
+		B_SYSTEM_TIMEBASE);
 }
 
 

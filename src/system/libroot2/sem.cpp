@@ -263,7 +263,8 @@ monotonic_deadline(bigtime_t deadline, struct timespec* ts)
 	bigtime_t left = deadline - system_time();
 	if (left < 0)
 		left = 0;
-	bigtime_t at = (bigtime_t)now.tv_sec * 1000000 + now.tv_nsec / 1000 + left;
+	bigtime_t nowUs = (bigtime_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+	bigtime_t at = left > INT64_MAX - nowUs ? INT64_MAX : nowUs + left;
 	ts->tv_sec = at / 1000000;
 	ts->tv_nsec = (at % 1000000) * 1000;
 	return true;
@@ -304,8 +305,9 @@ acquire_sem_etc(sem_id id, int32 count, uint32 flags, bigtime_t timeout)
 		&& timeout != B_INFINITE_TIMEOUT;
 	bigtime_t deadline = 0;
 	if (hasTimeout && timeout > 0) {
+		bigtime_t now = system_time();
 		deadline = (flags & B_ABSOLUTE_TIMEOUT) != 0
-			? timeout : system_time() + timeout;
+			? timeout : (timeout > INT64_MAX - now ? INT64_MAX : now + timeout);
 		if (deadline <= 0)
 			deadline = 1;
 	}
