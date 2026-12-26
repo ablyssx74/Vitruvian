@@ -50,6 +50,8 @@ MouseSettings::MouseSettings(const mouse_settings* originalSettings)
 		// a garbage-large value makes every click count as one.
 		if (ClickSpeed() <= 0 || ClickSpeed() > kMaxClickSpeed)
 			SetClickSpeed(kDefaultClickSpeed);
+		SetMouseSpeed(fSettings.accel.speed);
+		SetAccelerationFactor(fSettings.accel.accel_factor);
 		_EnsureValidMapping();
 	}
 
@@ -158,14 +160,14 @@ MouseSettings::SetClickSpeed(bigtime_t clickSpeed)
 void
 MouseSettings::SetMouseSpeed(int32 speed)
 {
-	fSettings.accel.speed = speed;
+	fSettings.accel.speed = max_c(8192, min_c(speed, 524287));
 }
 
 
 void
 MouseSettings::SetAccelerationFactor(int32 factor)
 {
-	fSettings.accel.accel_factor = factor;
+	fSettings.accel.accel_factor = max_c(0, min_c(factor, 262144));
 }
 
 

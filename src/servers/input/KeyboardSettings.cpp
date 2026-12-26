@@ -26,6 +26,10 @@ KeyboardSettings::KeyboardSettings()
 		goto err;
 	if (file.Read(&fSettings, sizeof(kb_settings)) != sizeof(kb_settings))
 		goto err;
+
+	fSettings.key_repeat_rate = max_c(20, min_c(fSettings.key_repeat_rate, 300));
+	fSettings.key_repeat_delay = max_c((bigtime_t)250000,
+		min_c(fSettings.key_repeat_delay, (bigtime_t)1000000));
 		
 	return;
 err:
@@ -42,7 +46,7 @@ KeyboardSettings::~KeyboardSettings()
 void
 KeyboardSettings::SetKeyboardRepeatRate(int32 rate)
 {
-	fSettings.key_repeat_rate = rate;
+	fSettings.key_repeat_rate = max_c(20, min_c(rate, 300));
 	Save();
 }
 
@@ -50,7 +54,8 @@ KeyboardSettings::SetKeyboardRepeatRate(int32 rate)
 void
 KeyboardSettings::SetKeyboardRepeatDelay(bigtime_t delay)
 {
-	fSettings.key_repeat_delay = delay;
+	fSettings.key_repeat_delay = max_c((bigtime_t)250000,
+		min_c(delay, (bigtime_t)1000000));
 	Save();
 }
 

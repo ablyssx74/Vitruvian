@@ -49,6 +49,8 @@
 
 using std::nothrow;
 
+static const uint32 kMaxKeyCharsSize = 64 * 1024;
+
 
 // Global InputServer member variables.
 
@@ -274,16 +276,24 @@ InputServer::_LoadKeymap()
 		return B_BAD_VALUE;
 
 	fCharsSize = B_BENDIAN_TO_HOST_INT32(fCharsSize);
-	if (fCharsSize <= 0)
+	if (fCharsSize == 0 || fCharsSize > kMaxKeyCharsSize) {
+		fCharsSize = 0;
 		return B_BAD_VALUE;
+	}
 
 	delete[] fChars;
 	fChars = new (nothrow) char[fCharsSize];
-	if (fChars == NULL)
+	if (fChars == NULL) {
+		fCharsSize = 0;
 		return B_NO_MEMORY;
+	}
 
-	if (file.Read(fChars, fCharsSize) != (signed)fCharsSize)
+	if (file.Read(fChars, fCharsSize) != (signed)fCharsSize) {
+		delete[] fChars;
+		fChars = NULL;
+		fCharsSize = 0;
 		return B_BAD_VALUE;
+	}
 
 	return B_OK;
 }
