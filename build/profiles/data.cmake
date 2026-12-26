@@ -338,7 +338,7 @@ ImageIncludeFile("data/config/settings/app_server/decorator_settings" "/etc/skel
 ImageIncludeFile("data/config/settings/app_server/dragger" "/etc/skel/config/settings/system/app_server")
 ImageIncludeFile("data/config/settings/app_server/fonts" "/etc/skel/config/settings/system/app_server")
 foreach(_f snaketracker_wallpaper snaketracker_header snaketracker_shell snaketracker_workspaces snaketracker_control_look_set
-		hdesktop_settings IconThemes_active shortcuts_settings)
+		hdesktop_settings IconThemes_active shortcuts_settings vos_composite_effects)
 	ImageIncludeFile("data/config/settings/${_f}" "/etc/skel/config/settings")
 endforeach()
 foreach(_f SnakeSettings SnakeWallpaperColor TrackerSettings)

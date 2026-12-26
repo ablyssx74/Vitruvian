@@ -9,3 +9,6 @@ Pe | v2.5.0-git92f20d8-7-vitruvian | pe_2.5.0+git92f20d8-7_amd64.deb | e8c87be60
 hTV | v1.3.5-6-vitruvian | htv_1.3.5-6_amd64.deb | 1135d9a066d122c8fbf53e545be03ed3
 Ablyss_Package_Manager | v0.2.16-vitruvian | ablyss-package-manager_0.2.16-1_amd64.deb | 067bb75d9fd9c2b52dad114507ce9447
 Ablyss_Package_Manager | v0.2.16-vitruvian | apm_0.2.16-1_amd64.deb | fa408b3ffee73218c52e71dc3c74fbe0
+vos-compositor | v0.1.0-16 | vos-compositor_0.1.0-16_amd64.deb | f952b8c0facce426cb87b8d15c089152
+firefox-haiway | v1.0.8-vitruvian | haiway_1.0.2+git0d647ec-1_amd64.deb | e9fa32b4972e617c319810a0034cc8ff
+firefox-haiway | v1.0.8-vitruvian | firefox-haiway_1.0.0-6_amd64.deb | 1477af0341683982a87a0eb18efdf591

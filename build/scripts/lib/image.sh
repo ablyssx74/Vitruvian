@@ -851,9 +851,15 @@ _pref_app video hTV application/x-vnd.hTV
 mkdir -p /etc/skel/.config/dconf /etc/skel/config/settings
 ln -sfn ../../.config/dconf /etc/skel/config/settings/dconf
 
+# The compositor's package sets the stock Appearance aside next to its own, where it showed as a second application.
+if [ -f /system/preferences/Appearance.vos-stock ]; then
+    mkdir -p /usr/share/vos-composite
+    mv /system/preferences/Appearance.vos-stock /usr/share/vos-composite/
+fi
+
 # The baked apps' packages copy their resources (icon, signature, file types) to file attributes when they are set up, which
 # needs nexus: not here, so the apps came without icons. vos-attrs-sync.service does it at boot from this list.
-for _a in /system/apps/Pe /system/apps/hTV /system/apps/Ablyss_Package_Manager /system/apps/hdesktop /system/data/hdesktop/hDesktopTrayHelper /system/data/hdesktop/hDesktopUpdateHelper; do
+for _a in /system/apps/Pe /system/apps/hTV /system/apps/Ablyss_Package_Manager /system/apps/Firefox-haiway /system/preferences/Appearance /usr/lib/haiway/haiway-server /system/apps/hdesktop /system/data/hdesktop/hDesktopTrayHelper /system/data/hdesktop/hDesktopUpdateHelper; do
     if [ -f \"\$_a\" ]; then echo \"\$_a\"; fi
 done > /usr/share/vos/attrs/vos-baked-apps.list
 [ -s /usr/share/vos/attrs/vos-baked-apps.list ] || rm -f /usr/share/vos/attrs/vos-baked-apps.list
