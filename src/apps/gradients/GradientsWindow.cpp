@@ -41,7 +41,7 @@ GradientsWindow::GradientsWindow()
 	fGradientsTypeField = new BMenuField(field, "gradientsField",
 		B_TRANSLATE("Gradient type:"), fGradientsMenu, B_FOLLOW_LEFT | B_FOLLOW_BOTTOM,
 		B_WILL_DRAW | B_NAVIGABLE | B_FRAME_EVENTS);
-	fGradientsTypeField->SetViewColor(255, 255, 255);
+	fGradientsTypeField->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	fGradientsTypeField->SetDivider(110);
 	AddChild(fGradientsTypeField);
 

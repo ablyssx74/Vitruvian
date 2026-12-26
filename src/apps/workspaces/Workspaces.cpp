@@ -705,6 +705,7 @@ WorkspacesView::MouseDown(BPoint where)
 	switchItem->SetTarget(this);
 
 	ConvertToScreen(&where);
+	menu->SetAsyncAutoDestruct(true);
 	menu->Go(where, true, true, true);
 }
 

@@ -1369,8 +1369,9 @@ ShowImageWindow::_LoadImage(bool forward)
 	// start of quiet loading phase
 	// fire a runner to show load progress if it take too long time
 	fStatusView->SetBusyText("Loading...");
+	BMessage showProgress(kMsgShowLoadingProgress);
 	fQuietLoadRunner
-		= new BMessageRunner(this, new BMessage(kMsgShowLoadingProgress), kQuietLoadingDelay, 1);
+		= new BMessageRunner(this, &showProgress, kQuietLoadingDelay, 1);
 
 	// Preload previous/next images - two in the navigation direction, one
 	// in the opposite direction.

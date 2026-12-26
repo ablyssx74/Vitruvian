@@ -1042,6 +1042,7 @@ ActivityView::MouseDown(BPoint where)
 	}
 
 	ConvertToScreen(&where);
+	menu->SetAsyncAutoDestruct(true);
 	menu->Go(where, true, false, true);
 }
 

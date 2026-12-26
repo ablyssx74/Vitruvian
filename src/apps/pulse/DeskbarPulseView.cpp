@@ -88,8 +88,8 @@ DeskbarPulseView::AttachedToWindow()
 	// Use a BMessageRunner to deliver periodic messsages instead
 	// of Pulse() events from the Deskbar - this is to avoid changing
 	// the current pulse rate and affecting other replicants
-	messagerunner = new BMessageRunner(messenger, new BMessage(PV_REPLICANT_PULSE),
-		200000, -1);
+	BMessage pulse(PV_REPLICANT_PULSE);
+	messagerunner = new BMessageRunner(messenger, &pulse, 200000, -1);
 }
 
 

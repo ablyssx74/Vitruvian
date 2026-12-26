@@ -128,8 +128,8 @@ EntryWindow::EntryWindow(const BMessenger& target, const char* keyring,
 		.End();
 
 	_UpdateTotp();
-	fTotpRunner = new BMessageRunner(BMessenger(this),
-		new BMessage(kMsgRefreshTotp), 1000000, -1);
+	BMessage refresh(kMsgRefreshTotp);
+	fTotpRunner = new BMessageRunner(BMessenger(this), &refresh, 1000000, -1);
 
 	fTitleControl->MakeFocus(true);
 	CenterOnScreen();

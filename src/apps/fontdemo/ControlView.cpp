@@ -270,8 +270,9 @@ ControlView::MessageReceived(BMessage* msg)
 
 			if (fCycleFonts) {
 				delete fMessageRunner;
-				fMessageRunner = new BMessageRunner(this,
-					new BMessage(CYCLING_FONTS_UPDATE_MSG), 360000*2, -1);
+				BMessage tick(CYCLING_FONTS_UPDATE_MSG);
+				fMessageRunner = new BMessageRunner(this, &tick,
+					360000*2, -1);
 				printf("Cycle fonts enabled\n");
 			} else {
 				// Delete our MessageRunner and reset the style index

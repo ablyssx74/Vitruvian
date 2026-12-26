@@ -185,6 +185,7 @@ StatusView::MouseDown(BPoint where)
 
 	ConvertToScreen(&where);
 	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
 	menu->Go(where, true, true,	true);
 }
 

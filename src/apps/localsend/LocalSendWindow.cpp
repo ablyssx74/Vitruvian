@@ -188,7 +188,7 @@ LocalSendWindow::MessageReceived(BMessage* message)
 				"Protocol-compatible file transfer with the\n"
 				"LocalSend ecosystem (localsend.org).\n"),
 				B_TRANSLATE("OK"));
-			alert->Go();
+			alert->Go(NULL);
 			break;
 		}
 

@@ -413,6 +413,7 @@ MessagesView::_ShowMenu()
 	}
 
 	BRect frame = fMenuButton->Frame();
+	menu->SetAsyncAutoDestruct(true);
 	menu->Go(ConvertToScreen(BPoint(frame.left, frame.bottom + 1)), true,
 		false, true);
 }

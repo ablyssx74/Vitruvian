@@ -104,8 +104,8 @@ MainWin::MainWin(BRect frame)
 	_LoadSettings();
 
 	// 30 Hz so the bar tracks short clips smoothly.
-	fPositionRunner = new BMessageRunner(BMessenger(this),
-		new BMessage(MSG_CONTROLLER_POSITION), 33333);
+	BMessage position(MSG_CONTROLLER_POSITION);
+	fPositionRunner = new BMessageRunner(BMessenger(this), &position, 33333);
 }
 
 

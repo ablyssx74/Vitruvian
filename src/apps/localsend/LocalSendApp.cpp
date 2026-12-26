@@ -79,7 +79,8 @@ LocalSendReplicant::Draw(BRect updateRect)
 	BRect bounds = Bounds();
 	FillRect(bounds, B_SOLID_LOW);
 
-	SetHighColor(0, 100, 180);
+	PushState();
+	SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
 	SetPenSize(2);
 	float midY = bounds.top + bounds.Height() / 2;
 	float midX = bounds.left + bounds.Width() / 2;
@@ -88,6 +89,7 @@ LocalSendReplicant::Draw(BRect updateRect)
 	StrokeLine(BPoint(midX - 5, midY), BPoint(midX + 4, midY));
 	StrokeLine(BPoint(midX + 1, midY - 3), BPoint(midX + 4, midY));
 	StrokeLine(BPoint(midX + 1, midY + 3), BPoint(midX + 4, midY));
+	PopState();
 }
 
 

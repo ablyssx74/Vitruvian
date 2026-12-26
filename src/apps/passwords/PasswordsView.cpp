@@ -546,8 +546,9 @@ PasswordsView::_CopyToClipboard(const BString& text, int32 clearAfterSeconds)
 	}
 
 	delete fClipboardRunner;
-	fClipboardRunner = new BMessageRunner(BMessenger(this),
-		new BMessage(kMsgClearClipboard), 1000000LL * clearAfterSeconds, 1);
+	BMessage clear(kMsgClearClipboard);
+	fClipboardRunner = new BMessageRunner(BMessenger(this), &clear,
+		1000000LL * clearAfterSeconds, 1);
 }
 
 

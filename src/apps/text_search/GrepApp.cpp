@@ -102,8 +102,8 @@ GrepApp::_TryQuit()
 		PostMessage(B_QUIT_REQUESTED);
 
 	if (CountWindows() == 1 && fQuitter == NULL) {
-		fQuitter = new BMessageRunner(be_app_messenger,
-			new BMessage(MSG_TRY_QUIT), 200000, -1);
+		BMessage tryQuit(MSG_TRY_QUIT);
+		fQuitter = new BMessageRunner(be_app_messenger, &tryQuit, 200000, -1);
 	}
 }
 

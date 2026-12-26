@@ -208,6 +208,7 @@ CPUButton::MouseDown(BPoint point)
 		menu->SetTargetForItems(this);
 
 		ConvertToScreen(&point);
+		menu->SetAsyncAutoDestruct(true);
 		menu->Go(point, true, true, true);
 	}
 }
@@ -340,8 +341,8 @@ CPUButton::AttachedToWindow()
 	}
 
 	BMessenger messenger(this);
-	fPulseRunner = new BMessageRunner(messenger, new BMessage(PV_REPLICANT_PULSE),
-		200000, -1);
+	BMessage pulse(PV_REPLICANT_PULSE);
+	fPulseRunner = new BMessageRunner(messenger, &pulse, 200000, -1);
 }
 
 

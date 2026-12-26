@@ -862,6 +862,7 @@ PowerStatusReplicant::MouseDown(BPoint point)
 		menu->SetTargetForItems(this);
 
 		ConvertToScreen(&point);
+		menu->SetAsyncAutoDestruct(true);
 		menu->Go(point, true, false, true);
 	}
 }

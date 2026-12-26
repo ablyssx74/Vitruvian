@@ -67,7 +67,8 @@ CalcApplication::ReadyToRun()
 void
 CalcApplication::AboutRequested()
 {
-	fCalcWindow->View()->MessageReceived(new BMessage(B_ABOUT_REQUESTED));
+	BMessage about(B_ABOUT_REQUESTED);
+	fCalcWindow->View()->MessageReceived(&about);
 }
 
 

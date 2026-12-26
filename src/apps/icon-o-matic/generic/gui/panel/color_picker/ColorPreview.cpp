@@ -160,8 +160,8 @@ ColorPreview::MouseDown(BPoint where)
 	
 	fMouseDown = true;
 
-	fMessageRunner = new BMessageRunner(
-		this, new BMessage(MSG_MESSAGERUNNER), 300000, 1);
+	BMessage tick(MSG_MESSAGERUNNER);
+	fMessageRunner = new BMessageRunner(this, &tick, 300000, 1);
 
 	SetMouseEventMask(B_POINTER_EVENTS,
 					  B_SUSPEND_VIEW_FOCUS | B_LOCK_WINDOW_FOCUS);

@@ -1258,7 +1258,8 @@ CameraWindow::_StartRecording()
 	fThumbButton->SetEnabled(true);
 	fShutterButton->SetLabel(B_TRANSLATE("Stop"));
 	delete fTicker;
-	fTicker = new BMessageRunner(this, new BMessage(kMsgRecordTick), 500000);
+	BMessage tick(kMsgRecordTick);
+	fTicker = new BMessageRunner(this, &tick, 500000);
 	if (!fRecorder->HasAudioSource())
 		fStatusLabel->SetText(B_TRANSLATE("REC (no microphone)"));
 }

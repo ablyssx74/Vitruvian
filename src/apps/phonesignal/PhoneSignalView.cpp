@@ -270,8 +270,8 @@ PhoneSignalView::_ScheduleRefresh()
 {
 	delete fRunner;
 	BMessenger self(this);
-	fRunner = new BMessageRunner(self, new BMessage(kMsgRefresh),
-		kRefreshInterval);
+	BMessage refresh(kMsgRefresh);
+	fRunner = new BMessageRunner(self, &refresh, kRefreshInterval);
 }
 
 
@@ -560,7 +560,8 @@ PhoneSignalView::_ShowMenu(BPoint where)
 
 	ConvertToScreen(&where);
 	menu->SetTargetForItems(this);
-	menu->Go(where, true, true, true, false);
+	menu->SetAsyncAutoDestruct(true);
+	menu->Go(where, true, true, true);
 }
 
 

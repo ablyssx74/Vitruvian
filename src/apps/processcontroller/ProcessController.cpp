@@ -21,7 +21,9 @@
 #include <Dragger.h>
 #include <File.h>
 #include <FindDirectory.h>
+#include <Invoker.h>
 #include <MessageRunner.h>
+#include <Messenger.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
@@ -333,17 +335,9 @@ ProcessController::MessageReceived(BMessage *message)
 						B_STOP_ALERT);
 					alert->SetShortcut(0, B_ESCAPE);
 					alert->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
-					int result = alert->Go();
-					switch (result) {
-						case 1:
-							_HandleDebugRequest(team, -1);
-							break;
-						case 2:
-							kill_team(team);
-							break;
-						default:
-							break;
-					}
+					BMessage* reply = new BMessage('KTcf');
+					reply->AddInt32("team", team);
+					alert->Go(new BInvoker(reply, BMessenger(this)));
 				} else {
 					alert = new BAlert(B_TRANSLATE("Info"),
 						B_TRANSLATE("This team is already gone" B_UTF8_ELLIPSIS),
@@ -351,7 +345,7 @@ ProcessController::MessageReceived(BMessage *message)
 						B_STOP_ALERT);
 					alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 					alert->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
-					alert->Go();
+					alert->Go(NULL);
 				}
 			}
 			break;
@@ -383,13 +377,13 @@ ProcessController::MessageReceived(BMessage *message)
 					#endif
 					alert->SetShortcut(0, B_ESCAPE);
 					alert->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
-					int r = alert->Go();
-					if (r == KILL)
-						kill_thread(thread);
+					BMessage* reply = new BMessage('KThc');
+					reply->AddInt32("thread", thread);
+					reply->AddInt32("killIndex", KILL);
 					#if DEBUG_THREADS
-					else if (r == 1)
-						_HandleDebugRequest(thinfo.team, thinfo.thread);
+					reply->AddInt32("team", thinfo.team);
 					#endif
+					alert->Go(new BInvoker(reply, BMessenger(this)));
 				} else {
 					alert = new BAlert(B_TRANSLATE("Info"),
 						B_TRANSLATE("This thread is already gone" B_UTF8_ELLIPSIS),
@@ -397,10 +391,42 @@ ProcessController::MessageReceived(BMessage *message)
 						B_WIDTH_AS_USUAL, B_STOP_ALERT);
 					alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 					alert->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
-					alert->Go();
+					alert->Go(NULL);
 				}
 			}
 			break;
+
+		case 'KTcf':
+		{
+			int32 which;
+			if (message->FindInt32("team", &team) != B_OK
+				|| message->FindInt32("which", &which) != B_OK)
+				break;
+			if (which == 1)
+				_HandleDebugRequest(team, -1);
+			else if (which == 2)
+				kill_team(team);
+			break;
+		}
+
+		case 'KThc':
+		{
+			int32 which;
+			int32 killIndex;
+			if (message->FindInt32("thread", &thread) != B_OK
+				|| message->FindInt32("which", &which) != B_OK
+				|| message->FindInt32("killIndex", &killIndex) != B_OK)
+				break;
+			if (which == killIndex)
+				kill_thread(thread);
+			#if DEBUG_THREADS
+			else if (which == 1) {
+				if (message->FindInt32("team", &team) == B_OK)
+					_HandleDebugRequest(team, thread);
+			}
+			#endif
+			break;
+		}
 
 		case 'PrTh':
 			if (message->FindInt32("thread", &thread) == B_OK) {
@@ -478,7 +504,7 @@ ProcessController::MessageReceived(BMessage *message)
 						B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 					alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 					alert->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
-					alert->Go();
+					alert->Go(NULL);
 				} else
 					_kern_set_cpu_enabled(cpu, !_kern_cpu_enabled(cpu));
 			}

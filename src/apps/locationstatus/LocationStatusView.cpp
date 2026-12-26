@@ -154,8 +154,8 @@ LocationStatusView::AttachedToWindow()
 
 	// The preflet owns the same settings file and has no channel to us;
 	// re-read it on a tick so its on/off switch moves this indicator.
-	fSettingsRunner = new BMessageRunner(BMessenger(this),
-		new BMessage(kMsgReloadSettings), 1000000);
+	BMessage reload(kMsgReloadSettings);
+	fSettingsRunner = new BMessageRunner(BMessenger(this), &reload, 1000000);
 }
 
 
