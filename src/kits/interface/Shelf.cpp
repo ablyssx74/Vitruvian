@@ -491,9 +491,14 @@ ShelfContainerViewFilter::_ObjectDropFilter(BMessage *msg, BHandler **_handler)
 			//TODO: TARGET_UNKNOWN/TARGET_SIBLING
 		}
 
+		if (fShelf->fEntry != NULL)
+			fShelf->Save();
 	} else {
-		if (fShelf->_AddReplicant(msg, &point, fShelf->fGenCount++) == B_OK)
+		if (fShelf->_AddReplicant(msg, &point, fShelf->fGenCount++) == B_OK) {
 			Looper()->DetachCurrentMessage();
+			if (fShelf->fEntry != NULL)
+				fShelf->Save();
+		}
 	}
 
 	return B_SKIP_MESSAGE;
@@ -683,12 +688,20 @@ BShelf::MessageReceived(BMessage *msg)
 
 		case B_CREATE_PROPERTY:
 		{
-			BMessage replicantMsg;
+			BMessage* replicantMsg = new(std::nothrow) BMessage;
 			BPoint pos;
-			if (msg->FindMessage("data", &replicantMsg) == B_OK
+			if (replicantMsg == NULL)
+				err = B_NO_MEMORY;
+			else if (msg->FindMessage("data", replicantMsg) == B_OK
 				&& msg->FindPoint("location", &pos) == B_OK) {
-					err = AddReplicant(&replicantMsg, pos);
+				err = AddReplicant(replicantMsg, pos);
+				if (err == B_OK) {
+					replicantMsg = NULL;
+					if (fEntry != NULL)
+						Save();
+				}
 			}
+			delete replicantMsg;
 		}
 		break;
 	}
@@ -1257,6 +1270,9 @@ BShelf::_DeleteReplicant(replicant_data* item)
 	}
 
 	delete item;
+
+	if (fEntry != NULL)
+		Save();
 
 	return B_OK;
 }
