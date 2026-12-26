@@ -46,6 +46,11 @@ FontStyle::FontStyle(node_ref& nodeRef, const char* path, FT_Face face,
 	fName.Truncate(B_FONT_STYLE_LENGTH);
 		// make sure this style can be found using the Be API
 
+	if (IsScalable() && face->units_per_EM <= 0) {
+		fHeight.ascent = fHeight.descent = fHeight.leading = 0;
+		return;
+	}
+
 	if (IsScalable()) {
 		fHeight.ascent = (double)face->ascender / face->units_per_EM;
 		fHeight.descent = (double)-face->descender / face->units_per_EM;
@@ -57,9 +62,14 @@ FontStyle::FontStyle(node_ref& nodeRef, const char* path, FT_Face face,
 			+ face->descender) / face->units_per_EM;
 	} else {
 		// We don't have global metrics, get them from a bitmap
-		FT_Pos size = face->available_sizes[0].size;
+		FT_Pos size = face->num_fixed_sizes > 0
+			? face->available_sizes[0].size : 0;
 		for (int i = 1; i < face->num_fixed_sizes; i++)
 			size = max_c(size, face->available_sizes[i].size);
+		if (size < 64) {
+			fHeight.ascent = fHeight.descent = fHeight.leading = 0;
+			return;
+		}
 		FT_Set_Pixel_Sizes(face, 0, size / 64);
 			// Size is encoded as 26.6 fixed point, while FT_Set_Pixel_Sizes
 			// uses the integer unencoded value

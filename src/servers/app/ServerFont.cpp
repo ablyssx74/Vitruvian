@@ -323,6 +323,9 @@ ServerFont::SetFamilyAndStyle(uint32 fontID, AppFontManager* fontManager)
 void
 ServerFont::SetSize(float value)
 {
+	if (!(value > 0) || value > 10000)
+		return;
+
 	fSize = value;
 
 	// invalidate fBounds

@@ -1407,6 +1407,12 @@ Window::SetSizeLimits(int32 minWidth, int32 maxWidth, int32 minHeight,
 	if (minHeight < 0)
 		minHeight = 0;
 
+	const int32 kLimit = 32768;
+	minWidth = min_c(minWidth, kLimit);
+	minHeight = min_c(minHeight, kLimit);
+	maxWidth = max_c(min_c(maxWidth, kLimit), minWidth);
+	maxHeight = max_c(min_c(maxHeight, kLimit), minHeight);
+
 	fMinWidth = minWidth;
 	fMaxWidth = maxWidth;
 	fMinHeight = minHeight;
