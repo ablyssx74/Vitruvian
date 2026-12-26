@@ -465,7 +465,7 @@ FSClipboardPaste(Model* model, uint32 linksMode)
 			"in the \"Disks\" window."), B_TRANSLATE("Cancel"), NULL, NULL,
 			B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		alert->Go();
+		alert->Go(NULL);
 		okToMove = false;
 	}
 
@@ -479,7 +479,7 @@ FSClipboardPaste(Model* model, uint32 linksMode)
 			B_TRANSLATE("Cancel"), NULL, NULL, B_WIDTH_AS_USUAL,
 			B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		alert->Go();
+		alert->Go(NULL);
 		okToMove = false;
 	}
 

@@ -472,6 +472,7 @@ OpenWithContainerWindow::RestoreWindowState(AttributeStreamNode* node)
 			== sizeof(BRect)) {
 		MoveTo(frame.LeftTop());
 		ResizeTo(frame.Width(), frame.Height());
+		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 	}
 }
 

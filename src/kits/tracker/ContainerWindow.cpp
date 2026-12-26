@@ -254,7 +254,7 @@ end:
 	BAlert* alert = new BAlert("", buffer.String(), B_TRANSLATE("Cancel"),
 		0, 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-	alert->Go();
+	alert->Go(NULL);
 
 	return result;
 }
@@ -326,7 +326,7 @@ AddOnThread(BMessage* refsMessage, entry_ref addOnRef, entry_ref directoryRef)
 	BAlert* alert = new BAlert("", buffer.String(), B_TRANSLATE("Cancel"),
 		0, 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-	alert->Go();
+	alert->Go(NULL);
 
 	return result;
 }
@@ -3076,7 +3076,7 @@ BContainerWindow::LoadAddOn(BMessage* message)
 		BAlert* alert = new BAlert("", buffer.String(), B_TRANSLATE("Cancel"),
 			0, 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		alert->Go();
+		alert->Go(NULL);
 		return;
 	}
 
@@ -3913,6 +3913,7 @@ BContainerWindow::RestoreWindowState(AttributeStreamNode* node)
 		frame.bottom *= scalingFactor;
 
 		MoveTo(frame.LeftTop());
+		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 		ResizeTo(frame.Width(), frame.Height());
 	} else
 		sNewWindRect.OffsetBy(sWindowStaggerBy, sWindowStaggerBy);
@@ -3970,6 +3971,7 @@ BContainerWindow::RestoreWindowState(const BMessage& message)
 		frame.bottom *= scalingFactor;
 
 		MoveTo(frame.LeftTop());
+		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 		ResizeTo(frame.Width(), frame.Height());
 	} else
 		sNewWindRect.OffsetBy(sWindowStaggerBy, sWindowStaggerBy);

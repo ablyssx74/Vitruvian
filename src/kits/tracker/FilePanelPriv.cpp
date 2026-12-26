@@ -1009,6 +1009,7 @@ TFilePanel::RestoreWindowState(AttributeStreamNode* node)
 	if (node->Read(rectAttributeName, 0, B_RECT_TYPE, sizeof(BRect), &frame) == sizeof(BRect)) {
 		MoveTo(frame.LeftTop());
 		ResizeTo(frame.Width(), frame.Height());
+		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 	}
 	fStateNeedsSaving = false;
 }
