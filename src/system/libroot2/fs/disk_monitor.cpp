@@ -296,9 +296,9 @@ udev_thread_func(std::shared_ptr<WatchContext> context)
 
 		int ret = poll(pfds, nfds, wakeFd >= 0 ? -1 : 500);
 		if (ret < 0) {
-			if (errno == EINTR)
-				continue;
-			break;
+			if (errno != EINTR)
+				snooze(200000);
+			continue;
 		}
 
 		if (ret == 0)
@@ -401,28 +401,6 @@ start_thread()
 }
 
 
-static void
-stop_thread()
-{
-	std::thread threadToJoin;
-	{
-		std::lock_guard<std::mutex> guard(gWatchLock);
-		if (!gWatchThreadRunning)
-			return;
-
-		if (gMountWatchers.empty() && gVolumeWatchers.empty() && gDiskWatchers.empty()) {
-			gWatchContext->RequestExit();
-			gWatchContext.reset();
-			threadToJoin = std::move(gWatchThread);
-			gWatchThreadRunning = false;
-		}
-	}
-
-	if (threadToJoin.joinable())
-		threadToJoin.join();
-}
-
-
 status_t
 start_mount_watching(port_id port, uint32 token)
 {
@@ -448,7 +426,6 @@ stop_mount_watching(port_id port, uint32 token)
 			gMountWatchers.erase(it);
 		}
 	}
-	stop_thread();
 	return B_OK;
 }
 
@@ -479,7 +456,6 @@ stop_volume_watching(dev_t device, port_id port, uint32 token)
 			}
 		}
 	}
-	stop_thread();
 	return B_OK;
 }
 
@@ -501,7 +477,6 @@ stop_all_watching_for_target(port_id port, uint32 token)
 		}
 		gDiskWatchers.erase(key);
 	}
-	stop_thread();
 }
 
 
@@ -509,15 +484,12 @@ __attribute__((destructor))
 static void
 disk_monitor_cleanup()
 {
-	std::thread threadToJoin;
-	{
-		std::lock_guard<std::mutex> guard(gWatchLock);
-		if (gWatchContext)
-			gWatchContext->RequestExit();
-		threadToJoin = std::move(gWatchThread);
-	}
-	if (threadToJoin.joinable())
-		threadToJoin.join();
+	// Not joined: the thread may be inside a callout holding libc state.
+	std::lock_guard<std::mutex> guard(gWatchLock);
+	if (gWatchContext)
+		gWatchContext->RequestExit();
+	if (gWatchThread.joinable())
+		gWatchThread.detach();
 }
 
 
@@ -595,8 +567,6 @@ _kern_stop_watching_disks(port_id port, int32 token)
 		if (it != gDiskWatchers.end())
 			gDiskWatchers.erase(it);
 	}
-	// The watcher thread is stopped even if other listeners remain.
-	stop_thread();
 	return B_OK;
 }
 
