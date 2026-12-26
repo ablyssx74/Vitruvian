@@ -279,9 +279,6 @@ private:
 			float			fCachedMinWidth;
 			float			fCachedBaseHeight;
 			float			fCachedMinHeight;
-
-	static const uint8		kLabelCount = 10;
-	static const uint8		kSubtextCount = 10;
 };
 
 
@@ -1018,16 +1015,19 @@ SysInfoView::_BaseWidth()
 float
 SysInfoView::_BaseHeight()
 {
-	// based on line heights
-	font_height plainFH;
-	be_plain_font->GetHeight(&plainFH);
-	font_height boldFH;
-	be_bold_font->GetHeight(&boldFH);
+	// the laid out rows without the uptime text, which Pulse() adds
+	BLayout* layout = GetLayout();
+	if (layout == NULL)
+		return 0;
 
-	int32 socRows = fSoCLabelView != NULL ? 1 : 0;
-	return ceilf(((boldFH.ascent + boldFH.descent) * (kLabelCount + socRows)
-		+ (plainFH.ascent + plainFH.descent) * (kSubtextCount + socRows)
-		+ be_control_look->DefaultLabelSpacing() * (kLabelCount + socRows)));
+	float height = 0;
+	for (int32 i = 0; i < layout->CountItems(); i++) {
+		BLayoutItem* item = layout->ItemAt(i);
+		if (item->View() == fUptimeView || item->View() == fDragger)
+			continue;
+		height += item->PreferredSize().height + 1;
+	}
+	return ceilf(height);
 }
 
 
