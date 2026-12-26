@@ -33,6 +33,9 @@ public:
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				MouseDown(BPoint point);
 
+			void				SetSender(const char* signature,
+									bool verified);
+
 /*
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
@@ -51,6 +54,7 @@ public:
 			int					ProgressPercent() const;
 
 private:
+			static	bool				_Readable(const entry_ref* ref);
 			void				_CalculateSize();
 			void				_DrawCloseButton(const BRect& updateRect);
 
@@ -63,6 +67,8 @@ private:
 			typedef std::list<LineInfo*> LineInfoList;
 
 			BNotification*		fNotification;
+			BString				fSenderSignature;
+			bool				fVerified;
 			bigtime_t			fTimeout;
 			int32				fIconSize;
 			bool				fDisableTimeout;

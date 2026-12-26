@@ -28,6 +28,8 @@
 #include <Path.h>
 #include <Point.h>
 #include <PropertyInfo.h>
+#include <Roster.h>
+#include <MessengerPrivate.h>
 #include <Screen.h>
 
 #include "AppGroupView.h"
@@ -179,8 +181,26 @@ NotificationWindow::MessageReceived(BMessage* message)
 					timeout = 1000000;
 				else if (timeout > 300 * 1000000LL)
 					timeout = 300 * 1000000LL;
-				BString sourceSignature(notification->SourceSignature());
-				BString sourceName(notification->SourceName());
+				// The client-supplied source is not trusted: derive it from
+				// the team behind the reply port.
+				BString sourceSignature;
+				BString sourceName;
+				bool verified = false;
+				BMessenger returnAddress = message->ReturnAddress();
+				if (returnAddress.IsValid()) {
+					port_info portInfo;
+					app_info appInfo;
+					if (get_port_info(BMessenger::Private(returnAddress).Port(), &portInfo)
+							== B_OK
+						&& be_roster->GetRunningAppInfo(portInfo.team,
+							&appInfo) == B_OK) {
+						sourceSignature = appInfo.signature;
+						BPath path(&appInfo.ref);
+						if (path.InitCheck() == B_OK)
+							sourceName = path.Leaf();
+						verified = sourceSignature.Length() > 0;
+					}
+				}
 
 				bool allow = false;
 				appfilter_t::iterator it = fAppFilters
@@ -215,6 +235,7 @@ NotificationWindow::MessageReceived(BMessage* message)
 
 					NotificationView* view = new NotificationView(notification, timeout);
 
+					view->SetSender(sourceSignature.String(), verified);
 					group->AddInfo(view);
 
 					SetPosition();

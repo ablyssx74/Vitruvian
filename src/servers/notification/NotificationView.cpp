@@ -28,6 +28,7 @@
 #include <NumberFormat.h>
 #include <Path.h>
 #include <PropertyInfo.h>
+#include <unistd.h>
 #include <Roster.h>
 #include <StatusBar.h>
 
@@ -69,7 +70,8 @@ NotificationView::NotificationView(BNotification* notification, bigtime_t timeou
 	fRunner(NULL),
 	fBitmap(NULL),
 	fCloseClicked(false),
-	fPreviewModeOn(false)
+	fPreviewModeOn(false),
+	fVerified(false)
 {
 	if (fNotification->Icon() != NULL) {
 		fBitmap = new BBitmap(fNotification->Icon());
@@ -303,6 +305,22 @@ NotificationView::Draw(BRect updateRect)
 
 
 void
+NotificationView::SetSender(const char* signature, bool verified)
+{
+	fSenderSignature = signature != NULL ? signature : "";
+	fVerified = verified;
+}
+
+
+bool
+NotificationView::_Readable(const entry_ref* ref)
+{
+	BPath path(ref);
+	return path.InitCheck() == B_OK && access(path.Path(), R_OK) == 0;
+}
+
+
+void
 NotificationView::MouseDown(BPoint point)
 {
 	// Preview Mode ignores any mouse clicks
@@ -321,53 +339,43 @@ NotificationView::MouseDown(BPoint point)
 			closeRect.bottom = closeRect.top + buttonSize;
 
 			if (!closeRect.Contains(point)) {
-				entry_ref launchRef;
-				BString launchString;
-				BMessage argMsg(B_ARGV_RECEIVED);
-				BMessage refMsg(B_REFS_RECEIVED);
+				// Only the sender verified by the server is ever launched.
 				entry_ref appRef;
-				bool useArgv = false;
-				BList messages;
-				entry_ref ref;
+				if (fVerified && fSenderSignature.Length() > 0
+					&& be_roster->FindApp(fSenderSignature.String(), &appRef)
+						== B_OK) {
+					BMessage refMsg(B_REFS_RECEIVED);
+					BMessage argMsg(B_ARGV_RECEIVED);
+					BList messages;
 
-				if (fNotification->OnClickApp() != NULL
-					&& be_roster->FindApp(fNotification->OnClickApp(), &appRef)
-				   		== B_OK) {
-					useArgv = true;
-				}
+					const entry_ref* file = fNotification->OnClickFile();
+					if (file != NULL && _Readable(file))
+						refMsg.AddRef("refs", file);
+					for (int32 i = 0; i < fNotification->CountOnClickRefs();
+							i++) {
+						const entry_ref* ref = fNotification->OnClickRefAt(i);
+						if (ref != NULL && _Readable(ref))
+							refMsg.AddRef("refs", ref);
+					}
+					type_code type;
+					int32 refCount;
+					if (refMsg.GetInfo("refs", &type, &refCount) == B_OK)
+						messages.AddItem((void*)&refMsg);
 
-				if (fNotification->OnClickFile() != NULL
-					&& be_roster->FindApp(
-							(entry_ref*)fNotification->OnClickFile(), &appRef)
-				   		== B_OK) {
-					useArgv = true;
-				}
-
-				for (int32 i = 0; i < fNotification->CountOnClickRefs(); i++)
-					refMsg.AddRef("refs", fNotification->OnClickRefAt(i));
-				messages.AddItem((void*)&refMsg);
-
-				if (useArgv) {
-					int32 argc = fNotification->CountOnClickArgs() + 1;
-					BString arg;
-
-					BPath p(&appRef);
-					argMsg.AddString("argv", p.Path());
-
-					argMsg.AddInt32("argc", argc);
-
-					for (int32 i = 0; i < argc - 1; i++) {
-						argMsg.AddString("argv",
-							fNotification->OnClickArgAt(i));
+					int32 argCount = fNotification->CountOnClickArgs();
+					if (argCount > 0) {
+						BPath p(&appRef);
+						argMsg.AddString("argv", p.Path());
+						argMsg.AddInt32("argc", argCount + 1);
+						for (int32 i = 0; i < argCount; i++) {
+							argMsg.AddString("argv",
+								fNotification->OnClickArgAt(i));
+						}
+						messages.AddItem((void*)&argMsg);
 					}
 
-					messages.AddItem((void*)&argMsg);
+					be_roster->Launch(fSenderSignature.String(), &messages);
 				}
-
-				if (fNotification->OnClickApp() != NULL)
-					be_roster->Launch(fNotification->OnClickApp(), &messages);
-				else
-					be_roster->Launch(fNotification->OnClickFile(), &messages);
 			} else {
 				fCloseClicked = true;
 			}
