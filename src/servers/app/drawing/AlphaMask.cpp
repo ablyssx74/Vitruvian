@@ -190,7 +190,8 @@ AlphaMask::_Generate()
 	if (fPreviousMask != NULL) {
 		uint8 previousOutsideOpacity = fPreviousMask->OutsideOpacity();
 
-		if (fPreviousMask->fBounds.Intersects(fBounds)) {
+		if (fPreviousMask->fBuffer.buf() != NULL
+			&& fPreviousMask->fBounds.Intersects(fBounds)) {
 			IntRect previousBounds(fBounds.OffsetByCopy(
 				-fPreviousMask->fBounds.left, -fPreviousMask->fBounds.top));
 			if (previousBounds.right > fPreviousMask->fBounds.Width())
