@@ -22,6 +22,9 @@
 #include <string.h>
 
 
+static const bigtime_t kInputServerTimeout = 5000000;
+
+
 EventStream::EventStream()
 {
 }
@@ -75,7 +78,8 @@ InputServerStream::InputServerStream(BMessenger& messenger)
 	}
 
 	BMessage reply;
-	if (messenger.SendMessage(&message, &reply) != B_OK)
+	if (messenger.SendMessage(&message, &reply, kInputServerTimeout,
+			kInputServerTimeout) != B_OK)
 		return;
 
 	if (reply.FindInt32("event port", &fPort) != B_OK)

@@ -3840,35 +3840,58 @@ Desktop::_ScheduleInputServerRetry()
 }
 
 
-void
-Desktop::_LaunchInputServer()
+static int32 sLaunchingInputServer = 0;
+
+
+static int32
+launch_input_server_entry(void*)
 {
 	BRoster roster;
 	status_t status = roster.Launch("application/x-vnd.Be-input_server");
-	if (status == B_OK || status == B_ALREADY_RUNNING)
+	if (status != B_OK && status != B_ALREADY_RUNNING) {
+		// Could not load input_server by signature, try well-known location
+
+		BEntry entry;
+		BPath inputServerPath;
+		if (find_directory(B_SYSTEM_SERVERS_DIRECTORY, &inputServerPath) == B_OK
+			&& inputServerPath.Append("input_server") == B_OK) {
+			entry.SetTo(inputServerPath.Path());
+		} else
+			entry.SetTo("/system/servers/input_server");
+		entry_ref ref;
+		status_t entryStatus = entry.GetRef(&ref);
+		if (entryStatus == B_OK)
+			entryStatus = roster.Launch(&ref);
+
+		// the registrar is not reachable yet at early boot, so the launch
+		// by signature fails; a successful fallback needs no report
+		if (entryStatus != B_OK && entryStatus != B_ALREADY_RUNNING) {
+			syslog(LOG_ERR, "Failed to launch the input server by signature "
+				"(%s) and by path (%s)!\n", strerror(status),
+				strerror(entryStatus));
+		}
+	}
+
+	atomic_set(&sLaunchingInputServer, 0);
+	return 0;
+}
+
+
+//!	The roster talks to the registrar, so it runs off the desktop thread.
+void
+Desktop::_LaunchInputServer()
+{
+	if (atomic_test_and_set(&sLaunchingInputServer, 1, 0) != 0)
 		return;
 
-	// Could not load input_server by signature, try well-known location
-
-	BEntry entry;
-	BPath inputServerPath;
-	if (find_directory(B_SYSTEM_SERVERS_DIRECTORY, &inputServerPath) == B_OK
-		&& inputServerPath.Append("input_server") == B_OK) {
-		entry.SetTo(inputServerPath.Path());
-	} else
-		entry.SetTo("/system/servers/input_server");
-	entry_ref ref;
-	status_t entryStatus = entry.GetRef(&ref);
-	if (entryStatus == B_OK)
-		entryStatus = roster.Launch(&ref);
-	if (entryStatus == B_OK || entryStatus == B_ALREADY_RUNNING) {
-		// the registrar is not reachable yet at early boot, so the launch
-		// by signature fails; the fallback succeeded, nothing to report
+	thread_id thread = spawn_thread(launch_input_server_entry,
+		"launch input_server", B_NORMAL_PRIORITY, NULL);
+	if (thread < B_OK) {
+		atomic_set(&sLaunchingInputServer, 0);
 		return;
 	}
 
-	syslog(LOG_ERR, "Failed to launch the input server by signature (%s) "
-		"and by path (%s)!\n", strerror(status), strerror(entryStatus));
+	resume_thread(thread);
 }
 
 
