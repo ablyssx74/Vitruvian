@@ -530,13 +530,24 @@ cd "$st/payload"
 
 # nothing may replace a file the image (or another bundle) already has
 conf=0; : > "$st/replaced"
-cat "$REG"/*/files > "$st/owned" 2>/dev/null || : > "$st/owned"
+# A file can go by two names here (/system/bin is /bin is /usr/bin, /system/lib is /usr/lib), so what the bundles own and
+# what is new are compared by the name the folder links lead to.
+alias=$(for d in /bin /sbin /lib /lib64 /system/*; do
+	if [ -L "$d" ] && [ -d "$d" ]; then printf 's|^%s/|%s/|;' "$d" "$(readlink -f "$d")"; fi
+done)
+: > "$st/owned"		# the file, and the bundle it belongs to
+for d in "$REG"/*/; do
+	[ -f "${d}files" ] || continue
+	b=${d%/}
+	sed "$alias" "${d}files" | B=${b##*/} awk '{ print $0 "\t" ENVIRON["B"] }' >> "$st/owned"
+done
 find . -mindepth 1 \( -type f -o -type l \) | sed 's|^\./|/|' > "$st/files"
 find . -mindepth 1 -type d | sed 's|^\./|/|' > "$st/alldirs"
 while IFS= read -r f; do
 	if [ -e "$f" ] || [ -L "$f" ]; then
-		if grep -qxF "$f" "$st/owned" || { [ -d "$f" ] && [ ! -L "$f" ]; }; then
-			log "conflict: $f is already provided by something else"; conf=$((conf + 1))
+		by=$(F=$(printf '%s\n' "$f" | sed "$alias") awk -F '\t' '$1 == ENVIRON["F"] { print $2; exit }' "$st/owned")
+		if [ -n "$by" ] || { [ -d "$f" ] && [ ! -L "$f" ]; }; then
+			log "conflict: $f is already provided by ${by:-something else}"; conf=$((conf + 1))
 		else
 			printf '%s\n' "$f" >> "$st/replaced"
 		fi
@@ -545,7 +556,11 @@ done < "$st/files"
 while IFS= read -r x; do
 	if [ -e "$x" ] && [ ! -d "$x" ]; then log "conflict: $x is not a directory"; conf=$((conf + 1)); fi
 done < "$st/alldirs"
-[ $conf = 0 ] || die "$name conflicts with what is installed ($conf files); nothing was changed"
+if [ $conf != 0 ]; then
+	# the libraries that were just added for it go again
+	if [ -n "${deplist:-}" ]; then writable; autoremove_deps; sync_dpkg_status; fi
+	die "$name conflicts with what is installed ($conf files); nothing was changed"
+fi
 if [ -s "$st/replaced" ]; then
 	log "It replaces $(grep -c . "$st/replaced") file(s) of the system image (removing it brings the originals back):"
 	head -5 "$st/replaced" | sed 's/^/  /'
