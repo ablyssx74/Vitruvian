@@ -5,7 +5,8 @@
 #                                                add an app (a Debian package or a bundle); the
 #                                                libraries a .deb needs that the system lacks are
 #                                                fetched with apt and added as their own bundles
-#   vos-bundle remove NAME                       remove it again; the space comes back
+#   vos-bundle remove [--force] NAME             remove it again; the space comes back. A library another bundle
+#                                                still needs is kept, unless --force is given
 #   vos-bundle list                              installed bundles
 #   vos-bundle info NAME                         what a bundle is and which files it owns
 #   vos-bundle verify                            check that every bundle file is present
@@ -31,7 +32,7 @@ log() { printf '%s\n' "$*"; }
 die() { VB_DIED=1; printf 'vos-bundle: %s\n' "$*" >&2; exit 1; }
 # with set -e a failing command would end the script without a word: say so
 trap 'rc=$?; [ "$rc" = 0 ] || [ -n "${VB_DIED:-}" ] || printf "vos-bundle: stopped unexpectedly (exit status %s)\n" "$rc" >&2' EXIT
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
+usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
 [ $# -ge 1 ] || usage
 cmd=$1; shift
@@ -305,6 +306,67 @@ rm_bundle_files() {
 	return 0
 }
 
+# The bundles that would be left without something they need if $1 were removed, one per line. Only the ones that stay are
+# counted: a dependency of $1's own that would be cleaned up with it does not hold it back. A need that the image, or
+# another bundle, meets too (by name or through Provides) does not count either.
+needed_by() {
+	{
+		[ ! -f /usr/share/vos/image-dpkg-status ] || awk '/^Package: / { print "I", $2 }
+			/^Provides: / { sub(/^Provides: /, ""); n = split($0, a, ","); for (i = 1; i <= n; i++) { split(a[i], w, " "); print "I", w[1] } }' \
+			/usr/share/vos/image-dpkg-status
+		for _d in "$REG"/*/; do
+			[ -f "${_d}info" ] || continue
+			_b=${_d%/}; _b=${_b##*/}
+			printf 'B %s\n' "$_b"
+			! grep -q '^auto=1' "${_d}info" || printf 'A %s\n' "$_b"
+			sed -n "s/^depends=/D $_b /p" "${_d}info"
+			[ ! -s "${_d}control" ] || awk -v b="$_b" '/^Provides: / { sub(/^Provides: /, ""); n = split($0, a, ",")
+				for (i = 1; i <= n; i++) { split(a[i], w, " "); print "P", b, w[1] } }' "${_d}control"
+		done
+	} | awk -v gone="$1" '
+		function bare(s) { sub(/\(.*/, "", s); gsub(/[ \t]/, "", s); sub(/:.*/, "", s); return s }
+		$1 == "I" { img[$2] = 1 }
+		$1 == "B" { b[$2] = 1 }
+		$1 == "A" { auto[$2] = 1 }
+		$1 == "P" { prov[$3] = prov[$3] " " $2 }
+		$1 == "D" { x = $2; sub(/^D [^ ]* /, ""); dep[x] = $0 }
+		END {
+			for (x in b) if (x != gone && !(x in auto)) kept[x] = 1
+			do {
+				more = 0
+				for (x in kept) {
+					ng = split(dep[x], g, ",")
+					for (i = 1; i <= ng; i++) {
+						na = split(g[i], alt, "|")
+						for (j = 1; j <= na; j++) {
+							n = bare(alt[j])
+							if ((n in b) && !(n in kept)) { want[n] = 1 }
+							np = split(prov[n], p, " ")
+							for (k = 1; k <= np; k++) if (!(p[k] in kept)) want[p[k]] = 1
+						}
+					}
+				}
+				for (n in want) if (!(n in kept)) { kept[n] = 1; more = 1 }
+			} while (more)
+			if (gone in img) exit
+			for (x in kept) {
+				if (x == gone) continue
+				ng = split(dep[x], g, ",")
+				for (i = 1; i <= ng; i++) {
+					na = split(g[i], alt, "|"); hit = 0; met = 0
+					for (j = 1; j <= na; j++) {
+						n = bare(alt[j])
+						if (n == gone) hit = 1
+						else if ((n in b) || (n in img)) met = 1
+						np = split(prov[n], p, " ")
+						for (k = 1; k <= np; k++) if (p[k] == gone) hit = 1; else met = 1
+					}
+					if (hit && !met) { print x; break }
+				}
+			}
+		}' | sort
+}
+
 # bundles added only as a dependency and no longer wanted by anything left
 autoremove_deps() {
 	while :; do
@@ -349,9 +411,18 @@ if [ "$cmd" = setup ]; then
 	log "Set up $1."; exit 0
 fi
 if [ "$cmd" = remove ]; then
+	force=0; [ "${1:-}" = --force ] && { force=1; shift; }
 	[ $# = 1 ] || usage
 	name=$1; d=$REG/$name
 	[ -f "$d/info" ] || die "no such bundle: $name"
+	if [ $force = 0 ]; then
+		need=$(needed_by "$name")
+		if [ -n "$need" ]; then
+			log "$name is needed by:"
+			printf '%s\n' "$need" | sed 's/^/  /'
+			die "not removed (nothing was changed). Remove those first, or use 'vos-bundle remove --force $name': they may then stop working, and apt refuses new installs until $name is back"
+		fi
+	fi
 	writable
 	undo_recipe "$d/recipe"
 	rm_bundle_files "$d"
@@ -402,7 +473,7 @@ if [ $usedeps = 1 ]; then
 		fi
 		if [ -f "$REG/$_dn/info" ]; then
 			_rv=$(sed -n 's/^version=//p' "$REG/$_dn/info")
-			[ "$_rv" = "$_dv" ] || die "$_dn $_rv is installed but $_dv is needed (vos-bundle remove $_dn first; nothing was changed)"
+			[ "$_rv" = "$_dv" ] || die "$_dn $_rv is installed but $_dv is needed (nothing was changed). To replace it: vos-bundle remove --force $_dn, then install again"
 			continue
 		fi
 		_need="$_need $_dd"

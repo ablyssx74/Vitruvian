@@ -85,7 +85,7 @@ upgrade|full-upgrade)
 		name=${spec%%=*}
 		progress "$name" $((done * 100 / total)) "Upgrading $name"
 		if (cd "$work" && rm -f ./*.deb && apt-get -q download "$spec") \
-			&& vos-bundle remove "$name" && vos-bundle install "$work"/*.deb; then
+			&& vos-bundle remove --force "$name" && vos-bundle install "$work"/*.deb; then
 			progress "$name" $(((done + 1) * 100 / total)) "Upgraded $name"
 		else
 			echo "vos-apt-helper: could not upgrade $name" >&2
