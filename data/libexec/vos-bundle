@@ -543,16 +543,26 @@ for d in "$REG"/*/; do
 done
 find . -mindepth 1 \( -type f -o -type l \) | sed 's|^\./|/|' > "$st/files"
 find . -mindepth 1 -type d | sed 's|^\./|/|' > "$st/alldirs"
+count=$(grep -c . "$st/files") || count=0
+[ "$count" -lt 500 ] || log "Checking $count files against what is installed ..."
+# Only the shell's own tests run for each file; who owns those that are there is then looked up in one pass (starting a
+# program for every file took minutes for a package of a few thousand).
 while IFS= read -r f; do
-	if [ -e "$f" ] || [ -L "$f" ]; then
-		by=$(F=$(printf '%s\n' "$f" | sed "$alias") awk -F '\t' '$1 == ENVIRON["F"] { print $2; exit }' "$st/owned")
-		if [ -n "$by" ] || { [ -d "$f" ] && [ ! -L "$f" ]; }; then
-			log "conflict: $f is already provided by ${by:-something else}"; conf=$((conf + 1))
-		else
-			printf '%s\n' "$f" >> "$st/replaced"
-		fi
+	if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\n' "$f"; fi
+done < "$st/files" > "$st/there"
+sed "$alias" "$st/there" > "$st/alias"
+# each of them, a tab, and the bundle that has it (by the name the folder links lead to), if one does
+paste "$st/there" "$st/alias" | awk -F '\t' '
+	FILENAME == ARGV[1] { if (!($1 in by)) by[$1] = $2; next }
+	{ print $1 "\t" by[$2] }' "$st/owned" - > "$st/by"
+tab=$(printf '\t')
+while IFS=$tab read -r f by; do
+	if [ -n "$by" ] || { [ -d "$f" ] && [ ! -L "$f" ]; }; then
+		log "conflict: $f is already provided by ${by:-something else}"; conf=$((conf + 1))
+	else
+		printf '%s\n' "$f" >> "$st/replaced"
 	fi
-done < "$st/files"
+done < "$st/by"
 while IFS= read -r x; do
 	if [ -e "$x" ] && [ ! -d "$x" ]; then log "conflict: $x is not a directory"; conf=$((conf + 1)); fi
 done < "$st/alldirs"
@@ -581,6 +591,7 @@ case "$src" in *.deb) dpkg-deb -f "$src" > "$REG/$name/control" ;; esac
   [ -z "${VOS_BUNDLE_AUTO:-}" ] || printf 'auto=1\n'; } > "$REG/$name/info"
 sync
 writable
+[ "$count" -lt 500 ] || log "Copying $count files ..."
 sed 's|^/||' "$st/dirs" > "$st/tarlist"; sed 's|^/||' "$st/files" >> "$st/tarlist"
 tar -C "$st/payload" -cf - --no-recursion --xattrs -T "$st/tarlist" | tar -C / -xpf - --xattrs \
 	|| { rm_bundle_files "$REG/$name"; rm -rf "$REG/$name"; die "copying failed; rolled back"; }
