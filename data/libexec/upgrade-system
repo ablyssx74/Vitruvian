@@ -69,6 +69,19 @@ esp_mount() {
 }
 envget() { grub-editenv "$ENV" list 2>/dev/null | sed -n "s/^$1=//p"; }
 
+# The idle slot may be mounted on the desktop (mount_server mounts it at start, or the user does),
+# and mkfs refuses a mounted partition. Unmount it here and in the system's mount namespace, which
+# this private one was copied from.
+release_slot() {
+	for _ns in "" "nsenter -t 1 -m"; do
+		$_ns findmnt -nlo TARGET --source "$1" | sort -r | while IFS= read -r _m; do
+			# (said once: the first pass only drops this private copy of the mount)
+			[ -z "$_ns" ] || log "Unmounting $_m (slot $other is about to be rewritten)"
+			$_ns umount "$_m" || exit 1
+		done || die "slot $other is in use: close what is open on vos-$other, unmount it, and run upgrade-system again"
+	done
+}
+
 version_of() { # version of the image in a mounted slot (or /)
 	cat "$1/usr/lib/vos/image-version" 2>/dev/null || true
 }
@@ -132,12 +145,13 @@ mv "$WORK/$image.part" "$WORK/$image"
 
 log "Writing slot $other (the running slot $cur stays as it is)"
 mkdir -p "$T"
+release_slot "$OTHERDEV"
 vos_slot_format "$OTHERDEV" "vos-$other"
 mount "$OTHERDEV" "$T"
 vos_slot_unpack "$WORK/$image" "$T"
 vos_slot_prepare "$ESPDEV" "$other"
 [ -f /usr/bin/vos-bundle ] && sh /usr/bin/vos-bundle reconcile "$T" || true
-log "Comparing the two images (the first start of the new one is quicker for it)"
+log "Listing the files that changed, so the first start of the new version is faster"
 ( vos_record_image_changes "$T" "$WORK/image-changes" ) || true
 VOS_CHANGES_DONE=1
 # The boot menu is part of the image: take it from the NEW image (its boot defaults come with it),
