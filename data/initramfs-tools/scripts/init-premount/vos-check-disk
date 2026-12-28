@@ -1,0 +1,42 @@
+#!/bin/sh
+# V: "check an installed data disk" in the live boot menu. An installed system checks its own disk in
+# local-bottom/vos-stateless; a live boot has no such step, so every V\OS data partition found is checked here.
+PREREQ="udev"
+prereqs() { echo "$PREREQ"; }
+case $1 in prereqs) prereqs; exit 0;; esac
+
+check=0; live=0
+for x in $(cat /proc/cmdline); do
+	case $x in
+	vos.check-disk) check=1 ;;
+	boot=live) live=1 ;;
+	esac
+done
+[ $check = 1 ] && [ $live = 1 ] || exit 0
+
+. /scripts/functions
+. /scripts/vos-check-disk
+
+check_live() {
+	# USB disks can take a while to appear
+	found= ; i=0
+	while [ $i -lt 20 ]; do
+		udevadm settle --timeout=2 2>/dev/null
+		found=$(/sbin/blkid -t LABEL=vos-data -o device)
+		[ -n "$found" ] && [ $i -ge 6 ] && break
+		sleep 0.5; i=$((i + 1))
+	done
+	if [ -z "$found" ]; then
+		printf '\n%s\n' 'No V\OS data partition was found.'; check_pause; return
+	fi
+	for d in $found; do
+		check_data_disk "$d"
+		mkdir -p /run/vos-check
+		if [ -f /run/vos-check.log ] && mount "$d" /run/vos-check 2>/dev/null; then
+			cp /run/vos-check.log /run/vos-check/check-disk.log
+			umount /run/vos-check
+		fi
+		rm -f /run/vos-check.log
+	done
+}
+check_live </dev/console >/dev/console 2>&1

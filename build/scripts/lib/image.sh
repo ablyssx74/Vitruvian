@@ -638,6 +638,10 @@ menuentry 'Stateless V\OS (unofficial) Live' {
     linux /vmlinuz boot=live overlay.xino_auto=Y noeject quiet splash loglevel=3 systemd.show_status=false rd.udev.log_priority=3 console=tty0 console=ttyS0,115200 earlyprintk=ttyS0,115200 oops=panic panic=0
     initrd /initrd
 }
+menuentry 'Stateless V\OS (unofficial) Live - check an installed data disk' {
+    linux /vmlinuz boot=live overlay.xino_auto=Y noeject loglevel=3 console=ttyS0,115200 console=tty0 plymouth.enable=0 vos.check-disk
+    initrd /initrd
+}
 menuentry 'Stateless V\OS (unofficial) Live - Safe Mode' {
     insmod all_video
     set gfxpayload=1024x768x32,1024x768,800x600,auto

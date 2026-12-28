@@ -1,0 +1,39 @@
+# V: the data partition check behind "check the data disk" in the boot menu, sourced by the boot scripts.
+# The menu entries make /dev/console the screen.
+check_pause() { printf '\n%s' 'Press Enter to start V\OS. '; read -r _; }
+check_data_disk() {
+	printf '\n%s\n' "Checking the data disk ($1). This can take a few minutes."
+	[ -n "$1" ] || { printf '%s\n' 'The data partition was not found.'; check_pause; return; }
+	case $(get_fstype "$1") in
+	xfs)  check='xfs_repair -n'; repair='xfs_repair' ;;
+	ext[234]) check='e2fsck -f -n'; repair='e2fsck -f -y' ;;
+	btrfs) check='btrfs check --readonly'; repair='btrfs check --repair' ;;
+	*)    printf '%s\n' 'No check tool for this file system.'; check_pause; return ;;
+	esac
+	# mounting once replays the journal of an unclean shutdown, so that is not reported as damage
+	mkdir -p /run/vos-check
+	mount "$1" /run/vos-check 2>/dev/null && umount /run/vos-check
+	$check "$1" >/run/vos-check.log 2>&1
+	rc=$?
+	tail -n 30 /run/vos-check.log
+	if [ $rc = 0 ]; then
+		printf '\n%s\n' 'No problems found.' | tee -a /run/vos-check.log
+		check_pause; return
+	fi
+	printf '\n%s\n' 'PROBLEMS WERE FOUND. Repairing can move damaged files to lost+found, or lose them.'
+	[ "$repair" != 'btrfs check --repair' ] || printf '%s\n' 'This is btrfs: its repair can make things WORSE. Back up what you need first.'
+	printf '%s' 'Type yes and press Enter to repair now, or just press Enter to start without repairing: '
+	read -r answer
+	if [ "$answer" != yes ]; then
+		printf '%s\n' 'Not repaired.' | tee -a /run/vos-check.log
+		return
+	fi
+	$repair "$1" >>/run/vos-check.log 2>&1
+	tail -n 20 /run/vos-check.log
+	if $check "$1" >>/run/vos-check.log 2>&1; then
+		printf '\n%s\n' 'Repaired: the disk now checks clean.' | tee -a /run/vos-check.log
+	else
+		printf '\n%s\n' 'THE REPAIR DID NOT FIX EVERYTHING. Back up what you need. The report is in /data/check-disk.log.' | tee -a /run/vos-check.log
+	fi
+	check_pause
+}

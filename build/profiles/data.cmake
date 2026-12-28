@@ -81,6 +81,10 @@ install(PROGRAMS data/initramfs-tools/hooks/vos-modules
   DESTINATION /usr/share/initramfs-tools/hooks/)
 install(PROGRAMS data/initramfs-tools/scripts/local-bottom/vos-stateless
   DESTINATION /usr/share/initramfs-tools/scripts/local-bottom/)
+install(PROGRAMS data/initramfs-tools/scripts/init-premount/vos-check-disk
+  DESTINATION /usr/share/initramfs-tools/scripts/init-premount/)
+install(FILES data/initramfs-tools/scripts/vos-check-disk
+  DESTINATION /usr/share/initramfs-tools/scripts/)
 install(PROGRAMS data/libexec/vos-stateless-install
   DESTINATION /usr/bin/)
 install(PROGRAMS data/bin/system-help
