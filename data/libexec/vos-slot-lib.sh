@@ -263,6 +263,13 @@ menuentry 'Stateless V\OS (unofficial) - reset settings (/etc back to the defaul
     linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd $vos_bundle_args vos.reset-etc quiet splash loglevel=3
     initrd /vos/$vos_boot/initrd.img
 }
+menuentry 'Stateless V\OS (unofficial) - check the data disk' {
+    vos_esp
+    set vos_bundle_args=
+    if [ -f /vos/$vos_boot/args ]; then source /vos/$vos_boot/args; fi
+    linux /vos/$vos_boot/vmlinuz root=$vos_root_boot vos.slot=$vos_boot $vos_data_arg $vos_cmd $vos_bundle_args vos.check-disk console=tty0 plymouth.enable=0 loglevel=3
+    initrd /vos/$vos_boot/initrd.img
+}
 menuentry 'Stateless V\OS (unofficial) - full initramfs, try this if the first entry does not find the disk' {
     insmod part_gpt
     insmod fat

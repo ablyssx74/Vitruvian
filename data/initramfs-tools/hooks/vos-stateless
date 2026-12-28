@@ -6,3 +6,5 @@ case $1 in prereqs) prereqs; exit 0;; esac
 . /usr/share/initramfs-tools/hook-functions
 manual_add_modules xfs overlay
 copy_exec /usr/bin/rsync /bin
+# for "check the data disk" in the boot menu
+for p in /usr/sbin/xfs_repair /usr/sbin/e2fsck /usr/bin/btrfs; do [ ! -x $p ] || copy_exec $p; done
