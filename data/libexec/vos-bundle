@@ -95,6 +95,12 @@ reconcile)
 			for (i = 1; i <= NF; i++) { if ($i == p) h = 1; else if (index($i, "Version: ") == 1) v = substr($i, 10) }
 			if (h) { print v; exit } }' "$1"
 	}
+	# Is bundle file $2 in the image at $1? /system/bin and /system/lib are links to /bin and /lib, absolute ones:
+	# followed from outside they lead to the RUNNING system, where the bundle's own file is.
+	in_image() {
+		case $2 in /system/bin/*) _p=/usr/bin/${2#/system/bin/} ;; /system/lib/*) _p=/usr/lib/${2#/system/lib/} ;; *) _p=$2 ;; esac
+		[ -e "$1$_p" ] || [ -L "$1$_p" ]
+	}
 	for d in "$REG"/*/; do
 		[ -f "${d}info" ] || continue
 		name=$(sed -n 's/^name=//p' "${d}info"); ver=$(sed -n 's/^version=//p' "${d}info"); hit=0
@@ -102,7 +108,7 @@ reconcile)
 		if [ -n "$new" ] && dpkg --compare-versions "$ver" gt "$new"; then
 			# it covers what the new image has of it: recorded, so that removing it brings the image's files back
 			while IFS= read -r f; do
-				[ -e "$1$f" ] || [ -L "$1$f" ] || continue
+				in_image "$1" "$f" || continue
 				grep -qxF "$f" "${d}replaced" 2>/dev/null || printf '%s\n' "$f" >> "${d}replaced"
 			done < "${d}files"
 			log "$name $ver is kept: it is newer than the new system image's $new."
@@ -110,7 +116,7 @@ reconcile)
 		fi
 		while IFS= read -r f; do
 			[ -f "${d}replaced" ] && grep -qxF "$f" "${d}replaced" && continue
-			if [ -e "$1$f" ] || [ -L "$1$f" ]; then hit=1; break; fi
+			if in_image "$1" "$f"; then hit=1; break; fi
 		done < "${d}files"
 		# one that replaced the image's copy goes too, once the image's own has moved on to that version or past it
 		# (an unchanged image package leaves it alone: an older one may have been put there on purpose)
@@ -309,7 +315,7 @@ rm_bundle_files() {
 	n=0
 	while IFS= read -r f; do
 		if [ -f "$1/replaced" ] && grep -qxF "$f" "$1/replaced"; then
-			case "$f" in /system/*) _u=/data/system-layer/upper${f#/system} ;; /usr/*) _u=/data/usr-layer/upper${f#/usr} ;; *) continue ;; esac
+			case "$f" in /system/bin/*) _u=/data/usr-layer/upper/bin/${f#/system/bin/} ;; /system/lib/*) _u=/data/usr-layer/upper/lib/${f#/system/lib/} ;; /system/*) _u=/data/system-layer/upper${f#/system} ;; /usr/*) _u=/data/usr-layer/upper${f#/usr} ;; *) continue ;; esac
 			# Delete it through the overlay first, so the kernel drops its view of the file even when a program
 			# still has it open or running (deleting only in the layer behind the overlay's back left the old
 			# file visible, and installing again failed with "Cannot open: File exists"). That leaves a whiteout

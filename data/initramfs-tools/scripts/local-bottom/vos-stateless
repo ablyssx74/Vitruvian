@@ -84,6 +84,11 @@ else
 	volatile=1
 fi
 
+# /system/bin and /system/lib are links to /bin and /lib: a bundle's file named through them is really under /usr
+real_path() {
+	case $1 in /system/bin/*) p=/usr/bin/${1#/system/bin/} ;; /system/lib/*) p=/usr/lib/${1#/system/lib/} ;; *) p=$1 ;; esac
+}
+
 # A bundle may replace programs of the image (the compositor's app_server, a newer hDesktop or SnakeTracker). One built
 # for an older V\OS would cover the new image's program and does not work with its libraries (no desktop, or crashes):
 # set it aside, so the image's own is used.
@@ -95,9 +100,10 @@ if [ -n "$abi" ]; then
 		# (only what this image ships too; data files do not matter)
 		old=0
 		while IFS= read -r f; do
+			real_path "$f"
 			case $f in
 			/system/data/*) ;;
-			/system/*) [ -f "${rootmnt}$f" ] && { old=1; break; } ;;
+			/system/*) [ -f "${rootmnt}$p" ] && { old=1; break; } ;;
 			esac
 		done < "${b}replaced"
 		[ $old = 1 ] || continue
@@ -106,20 +112,40 @@ if [ -n "$abi" ]; then
 	done
 fi
 
+# An upgrade made by r74 or older marks a bundle with a program in /system/bin or /system/lib for removal although the
+# image has none of it (it looked through the links into the running system). Such a bundle is put back.
+status=${rootmnt}/usr/share/vos/image-dpkg-status
+for pd in "$mnt"/bundles/.pending-drop/*/; do
+	[ -f "${pd}files" ] && [ -f "$status" ] || continue
+	n=$(basename "$pd")
+	[ ! -e "$mnt/bundles/$n" ] && ! grep -qxF "Package: $n" "$status" || continue
+	own=1; linked=0
+	while IFS= read -r f; do
+		case $f in /system/bin/*|/system/lib/*) linked=1 ;; esac
+		[ -f "${pd}replaced" ] && grep -qxF "$f" "${pd}replaced" && continue
+		real_path "$f"
+		if [ -e "${rootmnt}$p" ] || [ -L "${rootmnt}$p" ]; then own=0; break; fi
+	done < "${pd}files"
+	[ $own = 1 ] && [ $linked = 1 ] || continue
+	mv "${pd%/}" "$mnt/bundles/$n" && say "bundle $n is not part of this image: keeping it"
+done
+
 # bundles the new image ships itself (and the one set aside above): remove their files while nothing is mounted
 if [ -d "$mnt/bundles/.pending-drop" ]; then
 	for pd in "$mnt"/bundles/.pending-drop/*/; do
 		[ -f "${pd}files" ] || continue
 		while IFS= read -r f; do
-			case $f in
-			/system/*) rm -f "$mnt/system-layer/upper${f#/system}" ;;
-			/usr/*)    rm -f "$mnt/usr-layer/upper${f#/usr}" ;;
+			real_path "$f"
+			case $p in
+			/system/*) rm -f "$mnt/system-layer/upper${p#/system}" ;;
+			/usr/*)    rm -f "$mnt/usr-layer/upper${p#/usr}" ;;
 			esac
 		done < "${pd}files"
 		[ -f "${pd}dirs" ] && sort -r "${pd}dirs" | while IFS= read -r x; do
-			case $x in
-			/system/*) rmdir "$mnt/system-layer/upper${x#/system}" 2>/dev/null ;;
-			/usr/*)    rmdir "$mnt/usr-layer/upper${x#/usr}" 2>/dev/null ;;
+			real_path "$x"
+			case $p in
+			/system/*) rmdir "$mnt/system-layer/upper${p#/system}" 2>/dev/null ;;
+			/usr/*)    rmdir "$mnt/usr-layer/upper${p#/usr}" 2>/dev/null ;;
 			esac
 		done
 		say "removed the files of bundle $(basename "$pd")"
