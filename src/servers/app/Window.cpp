@@ -539,6 +539,11 @@ Window::MoveBy(int32 x, int32 y, bool moveStack)
 		}
 	}
 
+	// A watched window draws on every workspace, and nothing else resizes its
+	// pixels there: they must fit before the client draws again.
+	if (IsWatched())
+		_SyncLayer();
+
 	// the desktop will take care of dirty regions
 
 	// dispatch a message to the client informing about the changed size
@@ -605,6 +610,11 @@ Window::ResizeBy(int32 x, int32 y, BRegion* dirtyRegion, bool resizeStack)
 			window->ResizeBy(x, y, dirtyRegion, false);
 		}
 	}
+
+	// A watched window draws on every workspace, and nothing else resizes its
+	// pixels there: they must fit before the client draws again.
+	if (IsWatched())
+		_SyncLayer();
 
 	// send a message to the client informing about the changed size
 	BRect frame(Frame());
@@ -1384,8 +1394,13 @@ Window::IsVisible() const
 	if (IsOffscreenWindow())
 		return true;
 
+	// (a minimized window draws while its picture is being asked for, and keeps the last one otherwise)
 	if (IsHidden())
-		return false;
+		return IsWatched() && fWatchUntil > system_time();
+
+	// (on another workspace too: its picture is wanted)
+	if (IsWatched())
+		return true;
 
 /*
 	if (fVisibleRegion.CountRects() == 0)
@@ -2028,9 +2043,11 @@ Window::_TriggerContentRedraw(BRegion& dirty, const BRegion& expose)
 			// the server background waits for the client's redraw
 			fExposeHold.Include(&expose);
 			_SetExposeHold();
-			if (IsLayerWindow())
+			if (IsLayerWindow() && !(IsWatched() && IsHidden()))
 				ClearLayerRegion(expose);
-			fTopView->Draw(fDrawingEngine.Get(), &expose, &fContentRegion, true);
+			// (not over the picture a minimized window keeps: only the client draws there)
+			if (!(IsWatched() && IsHidden()))
+				fTopView->Draw(fDrawingEngine.Get(), &expose, &fContentRegion, true);
 			fDrawingEngine->SetCopyToFrontEnabled(copyToFrontEnabled);
 			fDrawingEngine->UnlockParallelAccess();
 		}
@@ -2047,7 +2064,7 @@ Window::DrawExposedBorder(BRegion& dirty)
 {
 	::Decorator* decorator = Decorator();
 	if (decorator == NULL || !IsVisible() || TopLayerStackWindow() != this
-		|| effects_is_ghost(this))
+		|| effects_is_ghost(this) || fCurrentWorkspace < 0 || IsHidden())
 		return;
 
 	BRegion border;
@@ -2082,7 +2099,7 @@ Window::_DrawBorder()
 	// clipping lock is held for reading
 	::Decorator* decorator = Decorator();
 	// (the decorator draws to the screen, which a window dragged see-through does not own)
-	if (!decorator || effects_is_ghost(this))
+	if (!decorator || effects_is_ghost(this) || ((fCurrentWorkspace < 0 || IsHidden()) && !IsOffscreenWindow()))
 		return;
 
 	// construct the region of the border that needs redrawing
@@ -2249,9 +2266,10 @@ Window::BeginUpdate(BPrivate::PortLink& link)
 		// A layer window is cleared to transparent where the client draws
 		// again, only now that the update holds the region back: cleared when
 		// the client asked for the redraw, it was seen through for a moment.
-		if (IsLayerWindow())
+		if (IsLayerWindow() && !(IsWatched() && IsHidden()))
 			ClearLayerRegion(*dirty);
-		fTopView->Draw(GetDrawingEngine(), dirty, &fContentRegion, true);
+		if (!(IsWatched() && IsHidden()))
+			fTopView->Draw(GetDrawingEngine(), dirty, &fContentRegion, true);
 
 		fDrawingEngine->UnlockParallelAccess();
 	} // else the background was cleared already
@@ -2300,6 +2318,7 @@ Window::EndUpdate()
 			BRegion drawn(fCurrentUpdateSession->DirtyRegion());
 			drawn.OffsetBy(-(int32)fFrame.left, -(int32)fFrame.top);
 			fLayer->store->Release(drawn);
+			fWatchDrawn = true;
 		}
 
 		// Publishing copies the render buffer; SetMode rebuilds it under

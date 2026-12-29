@@ -2281,6 +2281,8 @@ Desktop::ShowWindow(Window* window)
 
 	AutoWriteLocker locker(fWindowLock);
 
+	// (an ordinary window again)
+	_StopWatching(window);
 	window->SetHidden(false);
 	fFocusList.AddWindow(window);
 
@@ -2322,6 +2324,9 @@ Desktop::HideWindow(Window* window, bool fromMinimize)
 		return;
 
 	_ShowAsItIs(window);
+	// (a minimized window keeps its picture, for the dock's card)
+	if (!fromMinimize)
+		_StopWatching(window);
 
 	window->SetHidden(true);
 	fFocusList.RemoveWindow(window);
@@ -2349,6 +2354,8 @@ Desktop::HideWindow(Window* window, bool fromMinimize)
 		_UpdateFronts();
 	} else
 		_WindowChanged(window);
+	if (window->IsWatched())
+		window->ForgetVisibleRegion();
 
 	if (FocusWindow() == window)
 		SetFocusWindow();
@@ -2386,9 +2393,13 @@ Desktop::MinimizeWindow(Window* window, bool minimize)
 		_EndLamp(true);
 		_ShowAsItIs(window);
 		// (the picture is up before the window goes, so that nothing shows through between)
+		_StopWatching(window);
 		if (effects_lamp_capture(this, window, fScreenRegion)
 			&& effects_lamp_start(this, window, _LampTarget(window), false))
 			_PublishLayers();
+		// what it shows now, to go on from while it is minimized
+		if (!window->IsLayerWindow())
+			_StartWatching(window, false);
 		HideWindow(window, true);
 		window->SetMinimized(minimize);
 		NotifyWindowMinimized(window, minimize);
@@ -2414,6 +2425,8 @@ Desktop::BeginDragEffect(Window* window, BPoint where)
 	WindowStack* stack = window->GetWindowStack();
 	if ((stack != NULL && stack->CountWindows() > 1) || !window->IsVisible())
 		return;
+
+	_StopWatching(window);
 
 	// one still settling is grabbed again, or comes to rest at once
 	if (effects_grab_again(window, where))
@@ -4854,7 +4867,7 @@ Desktop::_HideWindow(Window* window)
 	if (window->IsLayerWindow()) {
 		_BlendAgain(dirty);
 		// (its tab and border were on the screen)
-		if (window->Look() == B_NO_BORDER_WINDOW_LOOK)
+		if (window->Look() == B_NO_BORDER_WINDOW_LOOK && !window->IsWatched())
 			return;
 	}
 
@@ -5346,7 +5359,11 @@ Desktop::_TriggerWindowRedrawing(BRegion& dirtyRegion, BRegion& exposeRegion)
 			window->ProcessDirtyRegion(dirtyRegion, exposeRegion);
 		else if (window->IsBorderedLayer()) {
 			BRegion border;
-			window->GetOpaqueRegion(border);
+			if (window->IsWatched()) {
+				window->GetBorderRegion(&border);
+				border.IntersectWith(&window->VisibleRegion());
+			} else
+				window->GetOpaqueRegion(border);
 			border.IntersectWith(&dirtyRegion);
 			if (border.CountRects() > 0) {
 				BRegion expose(exposeRegion);

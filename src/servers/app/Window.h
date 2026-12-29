@@ -163,6 +163,22 @@ public:
 			bool				WantsLayer(uint32 originalFlags,
 									window_look look) const;
 			uint32				OriginalFlags() const { return fOriginalFlags; }
+			// Watched: its picture is asked for (hDesktop's live thumbnails). An ordinary window then has pixels of
+			// its own for its content, and goes on drawing them when covered or on another workspace.
+			bool				IsWatched() const { return fWatched; }
+			bool				BeginWatch(const uint8* pixels, uint32 stride, const BRect& pixelsRect);
+			void				EndWatch();
+			// (a window that is not on the screen any more: nothing to clip drawing to)
+			void				ForgetVisibleRegion() { _ClearVisibleRegion(); }
+			// hiding a window hides its views: a minimized one's draw (into its layer) only while asked for
+			void				SetWatchDrawing(bool drawing);
+			// a watched window's client has drawn all of it at least once
+			bool				WatchDrawn() const { return fWatchDrawn; }
+			void				SetWatchedUntil(bigtime_t until) { fWatchUntil = until; }
+			bigtime_t			WatchedUntil() const { return fWatchUntil; }
+			// the finished pixels, scaled to fit maxWidth x maxHeight
+			status_t			ReadLayerPixels(uint8* bits, int32 bytesPerRow, int32 maxWidth,
+									int32 maxHeight, int32& width, int32& height);
 			// it does not take the mouse where it is (nearly) clear
 			bool				PassesMouseThrough(const BPoint& where) const;
 			// transparent black: the client draws its content again
@@ -288,7 +304,9 @@ public:
 	inline	bool				IsMinimized() const { return fMinimized; }
 
 			void				SetCurrentWorkspace(int32 index)
-									{ fCurrentWorkspace = index; fPriorWorkspace = index; }
+									{ fCurrentWorkspace = index; fPriorWorkspace = index;
+										if (index < 0 && IsWatched())
+											_ClearVisibleRegion(); }
 			int32				CurrentWorkspace() const
 									{ return fCurrentWorkspace; }
 			bool				IsVisible() const;
@@ -463,6 +481,12 @@ protected:
 			std::unique_ptr<LayerSurface> fLayer;
 			ObjectDeleter<DrawingEngine> fScreenEngine;
 			void				_UpdateLayer();
+			void				_ClearVisibleRegion()
+									{ fVisibleRegion.MakeEmpty(); fVisibleContentRegionValid = false;
+										fEffectiveDrawingRegionValid = false; }
+			bool				fWatched = false;
+			bool				fWatchDrawn = false;
+			bigtime_t			fWatchUntil = 0;
 			void				_SyncLayer();
 public:
 			// while dragged see-through (Effects.h)

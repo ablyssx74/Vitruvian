@@ -100,6 +100,9 @@ class PowerManager;
 class Desktop : public DesktopObservable, public MessageLooper,
 	public ScreenOwner {
 public:
+			// AS_READ_WINDOW_PIXELS: a picture of the window of that server token
+			status_t			ReadWindowPixels(int32 token, uint8* bits, int32 bytesPerRow,
+									int32 maxWidth, int32 maxHeight, int32& width, int32& height);
 								Desktop(uid_t userID,
 									const char* targetScreen);
 	virtual						~Desktop();
@@ -424,6 +427,11 @@ private:
 									BRegion& stillAvailableOnScreen);
 			void				_PublishLayers();
 			void				_ShowAsItIs(Window* window);
+			// live thumbnails (WindowWatch.cpp part of LayerWindow.cpp)
+			bool				_StartWatching(Window* window, bool redraw = true);
+			void				_StopWatching(Window* window);
+	static	status_t			_WatchThread(void* data);
+			thread_id			fWatchThread = -1;
 			void				_EndLamp(bool finishRestore);
 			BPoint				_LampTarget(Window* window);
 			void				_LayerStateChanged(Window* window,

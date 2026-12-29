@@ -646,6 +646,45 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		case 'RWpx':
+		{
+			// AS_READ_WINDOW_PIXELS (RenkuOS's request): a window's picture, scaled to fit, into the client's area.
+			// Never answers B_ERROR: the client takes that as an app_server without the request.
+			int32 token, bytesPerRow, maxWidth, maxHeight;
+			area_id clientArea;
+			link.Read<int32>(&token);
+			link.Read<area_id>(&clientArea);
+			link.Read<int32>(&bytesPerRow);
+			link.Read<int32>(&maxWidth);
+			status_t status = link.Read<int32>(&maxHeight);
+			int32 width = 0, height = 0;
+			area_info info;
+			if (status != B_OK || maxWidth < 1 || maxHeight < 1 || maxWidth > 2048 || maxHeight > 2048
+				|| bytesPerRow < maxWidth * 4 || bytesPerRow > 16384
+				|| get_area_info(clientArea, &info) != B_OK || info.team != fClientTeam
+				|| (size_t)info.size < (size_t)bytesPerRow * maxHeight) {
+				status = B_BAD_VALUE;
+			} else {
+				uint8* bits = NULL;
+				const area_id area = clone_area("window pixels", (void**)&bits, B_ANY_ADDRESS,
+					B_READ_AREA | B_WRITE_AREA, clientArea);
+				if (area < B_OK)
+					status = B_NOT_ALLOWED;
+				else {
+					status = fDesktop->ReadWindowPixels(token, bits, bytesPerRow, maxWidth, maxHeight, width,
+						height);
+					delete_area(area);
+				}
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<int32>(width);
+				fLink.Attach<int32>(height);
+			}
+			fLink.Flush();
+			break;
+		}
+
 		case AS_GET_WINDOW_LIST:
 		{
 			team_id team;
