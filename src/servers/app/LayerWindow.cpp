@@ -842,6 +842,51 @@ Window::EndDragLayer()
 
 // how long a window stays watched after the last request for its picture
 static const bigtime_t kWatchFor = 2000000;
+// A minimized window draws all the time while watched, unless its drawing takes a large part of a core (a
+// browser repainting its whole window): then it draws in turns, each beginning with all of it.
+static const bigtime_t kWatchDraws = 30000;
+static const bigtime_t kWatchRests = 170000;
+// (a redraw under way is waited for, but not for ever)
+static const bigtime_t kWatchDrawsAtMost = 200000;
+// how long the window's thread is timed, and the share of one core that is too much
+static const bigtime_t kWatchTimes = 500000;
+static const float kWatchCostly = 0.25f;
+
+
+//!	The processor time a thread of this program has used.
+static bigtime_t
+thread_time(thread_id thread)
+{
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/self/task/%d/stat", (int)thread);
+	FILE* file = fopen(path, "r");
+	if (file == NULL)
+		return -1;
+	char line[512];
+	const char* rest = fgets(line, sizeof(line), file) != NULL ? strrchr(line, ')') : NULL;
+	fclose(file);
+	unsigned long user = 0, system = 0;
+	if (rest == NULL || sscanf(rest + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu", &user, &system) != 2)
+		return -1;
+	return (bigtime_t)(user + system) * 1000000 / sysconf(_SC_CLK_TCK);
+}
+
+
+bool
+Window::IsCostlyToWatch()
+{
+	if (fWatchCostly)
+		return true;
+	const bigtime_t now = system_time();
+	if (fWatchTimed != 0 && now - fWatchTimed < kWatchTimes)
+		return false;
+	const bigtime_t used = thread_time(ServerWindow()->Thread());
+	if (fWatchTimed != 0 && used >= 0 && fWatchThreadTime >= 0)
+		fWatchCostly = used - fWatchThreadTime > (now - fWatchTimed) * kWatchCostly;
+	fWatchTimed = now;
+	fWatchThreadTime = used;
+	return fWatchCostly;
+}
 
 
 bool
@@ -851,6 +896,7 @@ Window::BeginWatch(const uint8* pixels, uint32 stride, const BRect& pixelsRect)
 		return false;
 	fWatched = true;
 	fWatchDrawn = false;
+	fWatchDrawing = false;
 	if (fCurrentWorkspace < 0)
 		_ClearVisibleRegion();
 	return true;
@@ -864,6 +910,10 @@ Window::SetWatchDrawing(bool drawing)
 		return;
 	fTopView->SetHidden(!drawing);
 	fEffectiveDrawingRegionValid = false;
+	fWatchDrawing = drawing;
+	fWatchPhaseAt = system_time();
+	if (drawing)
+		fWatchTimed = 0;
 }
 
 
@@ -875,6 +925,8 @@ Window::EndWatch()
 	SetWatchDrawing(false);
 	fWatched = false;
 	fWatchUntil = 0;
+	fWatchDrawing = false;
+	fWatchCostly = false;
 	// (on the screen it keeps what it showed; elsewhere nothing is visible to copy)
 	EndDragLayer();
 }
@@ -999,8 +1051,10 @@ status_t
 Desktop::_WatchThread(void* data)
 {
 	Desktop* desktop = (Desktop*)data;
+	bigtime_t wait = 100000;
 	while (true) {
-		snooze(500000);
+		snooze(wait);
+		wait = 100000;
 		if (!desktop->LockAllWindows())
 			return B_OK;
 		bool watching = false;
@@ -1010,11 +1064,28 @@ Desktop::_WatchThread(void* data)
 			if (!window->IsWatched())
 				continue;
 			if (window->IsHidden()) {
-				// minimized: its picture stays, and nothing is drawn meanwhile
-				if (window->WatchedUntil() >= now)
-					watching = true;
-				else
+				// minimized: its picture stays, and it draws only while that is asked for
+				if (window->WatchedUntil() < now) {
 					window->SetWatchDrawing(false);
+					continue;
+				}
+				watching = true;
+				if (window->WatchDrawing() && !window->IsCostlyToWatch())
+					continue;
+				bigtime_t turn = window->WatchDrawing() ? kWatchDraws : kWatchRests;
+				if (window->WatchDrawing() && window->IsUpdating())
+					turn = kWatchDrawsAtMost;
+				if (now - window->WatchPhaseAt() >= turn) {
+					const bool draws = !window->WatchDrawing();
+					window->SetWatchDrawing(draws);
+					if (draws) {
+						BRegion all(window->Frame());
+						window->ProcessDirtyRegion(all, all);
+					}
+					turn = draws ? kWatchDraws : kWatchRests;
+				} else
+					turn -= now - window->WatchPhaseAt();
+				wait = max_c(5000, min_c(wait, turn));
 				continue;
 			}
 			if (window->WatchedUntil() < now)

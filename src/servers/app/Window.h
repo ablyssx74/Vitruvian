@@ -174,6 +174,12 @@ public:
 			void				SetWatchDrawing(bool drawing);
 			// a watched window's client has drawn all of it at least once
 			bool				WatchDrawn() const { return fWatchDrawn; }
+								// (a minimized one: whether it draws just now, and since when)
+			bool				WatchDrawing() const { return fWatchDrawing; }
+			bigtime_t			WatchPhaseAt() const { return fWatchPhaseAt; }
+			bool				IsUpdating() const { return fInUpdate; }
+								// whether drawing it takes so much that it has to be drawn in turns
+			bool				IsCostlyToWatch();
 			void				SetWatchedUntil(bigtime_t until) { fWatchUntil = until; }
 			bigtime_t			WatchedUntil() const { return fWatchUntil; }
 			// the finished pixels, scaled to fit maxWidth x maxHeight
@@ -487,6 +493,11 @@ protected:
 			bool				fWatched = false;
 			bool				fWatchDrawn = false;
 			bigtime_t			fWatchUntil = 0;
+			bool				fWatchDrawing = false;
+			bigtime_t			fWatchPhaseAt = 0;
+			bool				fWatchCostly = false;
+			bigtime_t			fWatchTimed = 0;
+			bigtime_t			fWatchThreadTime = 0;
 			void				_SyncLayer();
 public:
 			// while dragged see-through (Effects.h)

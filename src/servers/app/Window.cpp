@@ -1396,7 +1396,7 @@ Window::IsVisible() const
 
 	// (a minimized window draws while its picture is being asked for, and keeps the last one otherwise)
 	if (IsHidden())
-		return IsWatched() && fWatchUntil > system_time();
+		return IsWatched() && fWatchDrawing && fWatchUntil > system_time();
 
 	// (on another workspace too: its picture is wanted)
 	if (IsWatched())
