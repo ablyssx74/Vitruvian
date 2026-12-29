@@ -1,7 +1,7 @@
 # Packages baked into the image (installed as local debs).
 # repo (under github.com/ablyssx74) | release tag | file | md5
 # bake.sh downloads any that are missing from the build dir and checks the md5.
-hDesktop | vitruvian-1.4.37-43 | hdesktop-vitruvian_1.4.37-43_amd64.deb | 2ce7512dff013ecebc2a3a4c2236267a
+hDesktop | vitruvian-1.4.37-45 | hdesktop-vitruvian_1.4.37-45_amd64.deb | f08be0106a0211122488cc10e1db164a
 hDesktop | vitruvian-icon-themes-2 | snaketracker-icon-themes_2_all.deb | d30ee572691a07eca027e59dd10cca8c
 haiku | snaketracker-vitruvian-1.0.102-38 | snaketracker_1.0.102-38_amd64.deb | 52c7e4b4136865cafb73515418096bad
 haiku | xfwm-themes-vitruvian-1.0.22-4 | xfwm-themes-vitruvian_1.0.22-4_amd64.deb | 963af8ec0f10edb78c50aada94179f6d
@@ -9,6 +9,6 @@ Pe | v2.5.0-git92f20d8-7-vitruvian | pe_2.5.0+git92f20d8-7_amd64.deb | e8c87be60
 hTV | v1.3.5-10-vitruvian | htv_1.3.5-10_amd64.deb | 8b53210ad5c747bca6601d5ad3c83bce
 Ablyss_Package_Manager | v0.2.17-vitruvian | ablyss-package-manager_0.2.17-1_amd64.deb | 18e4226bd3471d8adc7f1820a213aef6
 Ablyss_Package_Manager | v0.2.17-vitruvian | apm_0.2.17-1_amd64.deb | 955ebd9e4549de3ab40157ef5893c7ce
-vos-compositor | v0.1.0-17 | vos-compositor_0.1.0-17_amd64.deb | 9872de791e031992ed554e1a138de755
+vos-compositor | v0.1.0-19 | vos-compositor_0.1.0-19_amd64.deb | 37d08d29b4885047597b7715b5a13a3a
 firefox-haiway | v1.0.11-vitruvian | haiway_1.0.4+git3d6cf11-1_amd64.deb | 1811cfea91711a024fc4ebcd1a47eeb2
 firefox-haiway | v1.0.11-vitruvian | firefox-haiway_1.0.0-8_amd64.deb | 8d397ead25395b6ecc74cb6e605b8ff8
