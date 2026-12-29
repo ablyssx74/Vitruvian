@@ -4053,6 +4053,30 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		case 0x52537764:	// 'RSwd', RenkuOS's AS_BEGIN_WINDOW_DRAG
+		{
+			// A program with a title bar of its own (HaiWay) hands the drag
+			// over, so that the window moves like one dragged by its tab.
+			int32 token;
+			status_t status = B_ERROR;
+			if (link.Read<int32>(&token) == B_OK && fDesktop->LockAllWindows()) {
+				::Window* window = fDesktop->FindWindowByClientToken(token,
+					fClientTeam);
+				BPoint where;
+				int32 buttons;
+				fDesktop->GetLastMouseState(&where, &buttons);
+				if (window != NULL && !window->IsHidden()
+					&& (buttons & B_PRIMARY_MOUSE_BUTTON) != 0
+					&& window->BeginServerDrag(where)) {
+					status = B_OK;
+				}
+				fDesktop->UnlockAllWindows();
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
 		default:
 			printf("ServerApp %s received unhandled message code %" B_PRId32
 				"\n", Signature(), code);

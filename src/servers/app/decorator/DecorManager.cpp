@@ -142,7 +142,7 @@ DecorManager::AllocateDecorator(Window* window)
 	if (window == fPreviewWindow) {
 		if (fPreviewDecor != NULL) {
 			return fPreviewDecor->AllocateDecorator(window->Desktop(),
-				window->GetDrawingEngine(), window->Frame(), window->Title(),
+				window->DecoratorEngine(), window->Frame(), window->Title(),
 				window->Look(), window->Flags());
 		} else {
 			fPreviewWindow = NULL;
@@ -150,7 +150,7 @@ DecorManager::AllocateDecorator(Window* window)
 	}
 
 	return fCurrentDecor->AllocateDecorator(window->Desktop(),
-		window->GetDrawingEngine(), window->Frame(), window->Title(),
+		window->DecoratorEngine(), window->Frame(), window->Title(),
 		window->Look(), window->Flags());
 }
 

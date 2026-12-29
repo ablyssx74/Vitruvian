@@ -5,12 +5,14 @@
 
 #include <Autolock.h>
 #include "DrmHWInterface.h"
+#include "LayerMesh.h"
 #include "DisplayProfile.h"
 #include "SwapChainGpuCopy.h"
 
 #include <BufferAllocator.h>
 
 #include "ClientMemoryAllocator.h"
+#include "LayerWindow.h"
 #include "DrmBuffer.h"
 #include "DrmAutoFree.h"
 #include "DrmCompat.h"
@@ -25,6 +27,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <string.h>
 #include <new>
 #include <errno.h>
@@ -1468,6 +1471,9 @@ DrmHWInterface::_PresentOutputs()
 			_BlitRect(&output->pubSource, output->target, present.RectAt(j),
 				output->orientation, output->reflection);
 		}
+		_BlendLayers(&output->pubSource, output->target, present,
+			(int32)output->origin.x,
+			(int32)output->origin.y, output->orientation, output->reflection);
 
 		{
 			BAutolock overlays(fFloatingOverlaysLock);
@@ -3217,6 +3223,9 @@ DrmHWInterface::_ComposeFrame(const BRegion& region)
 	const int32 count = region.CountRects();
 	for (int32 i = 0; i < count; i++)
 		_BlitRect(&fPubSource, target, region.RectAt(i));
+
+	_BlendLayers(&fPubSource, target, region, (int32)fOrigin.x,
+		(int32)fOrigin.y, fPanelOrientation, fPanelReflection);
 
 	if (fHardwareCursorEnabled)
 		return;
@@ -5929,6 +5938,343 @@ DrmHWInterface::_SoftCursorFrame() const
 }
 
 
+bool
+DrmHWInterface::BlendsLayers() const
+{
+	return fPanelOrientation == PANEL_ORIENTATION_NORMAL
+		&& fPanelReflection == B_PANEL_REFLECTION_NONE;
+}
+
+
+// Layers are blended only on screens that are neither turned nor mirrored.
+bool
+composite_blends_on(HWInterface* interface)
+{
+	DrmHWInterface* drm = dynamic_cast<DrmHWInterface*>(interface);
+	return drm != NULL && drm->BlendsLayers();
+}
+
+
+// Blending a large window is more than one processor core does in the time of
+// a frame, so the rows of a frame are handed out in strips to a few threads
+// (the caller is one of them).
+namespace {
+
+static const int32 kMaxBlendThreads = 8;
+static const int32 kStripRows = 48;
+static const int64 kSmallBlend = 96 * 1024;	// pixels: not worth waking anyone
+
+struct StripPool {
+	pthread_mutex_t	job = PTHREAD_MUTEX_INITIALIZER;	// one frame at a time
+	pthread_mutex_t	lock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_cond_t	wake = PTHREAD_COND_INITIALIZER;
+	pthread_cond_t	done = PTHREAD_COND_INITIALIZER;
+	const std::function<void(int32, int32)>* work = NULL;
+	int32			top = 0;
+	int32			bottom = 0;
+	std::atomic<int32> next{0};
+	uint32			generation = 0;
+	int32			busy = 0;
+	int32			workers = -1;
+
+	void Strips()
+	{
+		for (;;) {
+			const int32 from = top + next.fetch_add(1) * kStripRows;
+			if (from > bottom)
+				return;
+			(*work)(from, std::min(from + kStripRows - 1, bottom));
+		}
+	}
+
+	static status_t Worker(void* data)
+	{
+		StripPool& pool = *(StripPool*)data;
+		uint32 seen = 0;
+		pthread_mutex_lock(&pool.lock);
+		for (;;) {
+			while (pool.generation == seen)
+				pthread_cond_wait(&pool.wake, &pool.lock);
+			seen = pool.generation;
+			pthread_mutex_unlock(&pool.lock);
+			pool.Strips();
+			pthread_mutex_lock(&pool.lock);
+			if (--pool.busy == 0)
+				pthread_cond_signal(&pool.done);
+		}
+		return B_OK;
+	}
+
+	// (with "job" held)
+	void Start()
+	{
+		const long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+		const int32 wanted = std::max(0L, std::min(cpus, (long)kMaxBlendThreads) - 1);
+		workers = 0;
+		for (int32 i = 0; i < wanted; i++) {
+			const thread_id thread = spawn_thread(Worker, "layer blender",
+				B_DISPLAY_PRIORITY, this);
+			if (thread < 0 || resume_thread(thread) != B_OK)
+				break;
+			workers++;
+		}
+	}
+
+	void Run(int32 from, int32 to, int64 pixels,
+		const std::function<void(int32, int32)>& rows)
+	{
+		// (another frame being blended right now: this one does its own)
+		if (pixels < kSmallBlend || pthread_mutex_trylock(&job) != 0) {
+			rows(from, to);
+			return;
+		}
+		if (workers < 0)
+			Start();
+
+		pthread_mutex_lock(&lock);
+		work = &rows;
+		top = from;
+		bottom = to;
+		next = 0;
+		busy = workers;
+		generation++;
+		pthread_cond_broadcast(&wake);
+		pthread_mutex_unlock(&lock);
+
+		Strips();
+
+		pthread_mutex_lock(&lock);
+		while (busy > 0)
+			pthread_cond_wait(&done, &lock);
+		work = NULL;
+		pthread_mutex_unlock(&lock);
+		pthread_mutex_unlock(&job);
+	}
+};
+
+static StripPool sStripPool;
+
+}	// namespace
+
+
+// a bent layer, inside one rectangle of the screen, over dst (whose first pixel is the screen's (dstLeft, dstTop))
+static void
+blend_mesh(const CompositeLayer& layer, const clipping_rect& r, uint8* dst, ptrdiff_t dstStride, int32 dstLeft,
+	int32 dstTop)
+{
+	const LayerMesh& mesh = *layer.mesh;
+	const uint8* source = layer.origin + (ptrdiff_t)mesh.top * layer.stride + (ptrdiff_t)mesh.left * 4;
+	const uint32 a = layer.opacity != 0 ? layer.opacity : 255;
+	const uint32 na = 255 - a;
+	mesh.ForEachPixel(r.left, r.top, r.right, r.bottom, [&](int x, int y, int u, int v) {
+		const uint8* s = source + (ptrdiff_t)v * layer.stride + (ptrdiff_t)u * 4;
+		uint8* d = dst + (ptrdiff_t)(y - dstTop) * dstStride + (ptrdiff_t)(x - dstLeft) * 4;
+		if (a == 255) {
+			d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = 255;
+			return;
+		}
+		for (int c = 0; c < 3; c++) {
+			const uint32 t = s[c] * a + d[c] * na + 128;
+			d[c] = (uint8)((t + (t >> 8)) >> 8);
+		}
+		d[3] = 255;
+	});
+}
+
+
+void
+DrmHWInterface::SetCompositeLayers(std::vector<CompositeLayer>& layers)
+{
+	std::shared_ptr<const std::vector<CompositeLayer> > fresh;
+	if (!layers.empty())
+		fresh = std::make_shared<const std::vector<CompositeLayer> >(layers);
+	pthread_mutex_lock(&fLayerMutex);
+	fCompositeLayers = fresh;
+	pthread_mutex_unlock(&fLayerMutex);
+}
+
+
+void
+DrmHWInterface::BlendLayersInto(uint8* bits, uint32 bytesPerRow,
+	const BRect& area)
+{
+	std::shared_ptr<const std::vector<CompositeLayer> > layers;
+	pthread_mutex_lock(&fLayerMutex);
+	layers = fCompositeLayers;
+	pthread_mutex_unlock(&fLayerMutex);
+	if (layers == NULL || bits == NULL)
+		return;
+
+	for (const CompositeLayer& layer : *layers) {
+		BRegion part(layer.visible);
+		BRegion wanted(area);
+		part.IntersectWith(&wanted);
+		for (int32 i = 0; i < part.CountRects(); i++) {
+			const clipping_rect r = part.RectAtInt(i);
+			if (layer.mesh) {
+				blend_mesh(layer, r, bits, bytesPerRow, (int32)area.left, (int32)area.top);
+				continue;
+			}
+			for (int32 y = r.top; y <= r.bottom; y++) {
+				const uint8* s = layer.origin + (ptrdiff_t)y * layer.stride
+					+ (ptrdiff_t)r.left * 4;
+				uint8* d = bits
+					+ (ptrdiff_t)(y - (int32)area.top) * bytesPerRow
+					+ (ptrdiff_t)(r.left - (int32)area.left) * 4;
+				for (int32 x = r.left; x <= r.right; x++, s += 4, d += 4) {
+					const uint32 a = layer.opacity != 0 ? layer.opacity : s[3];
+					if (a == 0)
+						continue;
+					const uint32 na = 255 - a;
+					for (int c = 0; c < 3; c++) {
+						const uint32 t = s[c] * a + d[c] * na + 128;
+						d[c] = (uint8)((t + (t >> 8)) >> 8);
+					}
+				}
+			}
+		}
+	}
+}
+
+
+// Straight alpha, source over: the layer's pixels are B, G, R, A.
+// The scanout buffer (dst) is write-combined memory on real GPUs: reading it is
+// extremely slow, so it is only ever written. The desktop pixels come from
+// srcBg (system memory), the layers are blended over them in a staging buffer
+// (system memory), and the result is copied to dst in one pass.
+void
+DrmHWInterface::_BlendLayers(RenderingBuffer* srcBg, RenderingBuffer* dst,
+	const BRegion& local, int32 originX, int32 originY, int32 orientation,
+	int32 reflection)
+{
+	if (srcBg == NULL || dst == NULL || srcBg->Bits() == NULL
+			|| dst->Bits() == NULL
+			|| orientation != PANEL_ORIENTATION_NORMAL
+			|| reflection != B_PANEL_REFLECTION_NONE)
+		return;
+
+	std::shared_ptr<const std::vector<CompositeLayer> > layers;
+	pthread_mutex_lock(&fLayerMutex);
+	layers = fCompositeLayers;
+	pthread_mutex_unlock(&fLayerMutex);
+	if (layers == NULL || layers->empty())
+		return;
+	CompositeTimer blendTimer(kStatBlend);
+
+	// what both buffers can hold, in the output's own coordinates
+	const int32 maxX = min_c((int32)srcBg->Width(), (int32)dst->Width()) - 1;
+	const int32 maxY = min_c((int32)srcBg->Height(), (int32)dst->Height()) - 1;
+	if (maxX < 0 || maxY < 0)
+		return;
+
+	BRegion localDesk(local);
+	localDesk.OffsetBy(originX, originY);
+	BRegion bounds(BRect(originX, originY, originX + maxX, originY + maxY));
+	localDesk.IntersectWith(&bounds);
+
+	const size_t count = layers->size();
+	std::vector<BRegion> parts(count);
+	BRegion all;
+	for (size_t l = 0; l < count; l++) {
+		parts[l] = (*layers)[l].visible;
+		parts[l].IntersectWith(&localDesk);
+		all.Include(&parts[l]);
+	}
+	if (all.CountRects() == 0)
+		return;
+
+	const clipping_rect ub = all.FrameInt();
+	int64 pixels = 0;
+	for (int32 i = 0; i < all.CountRects(); i++) {
+		const clipping_rect r = all.RectAtInt(i);
+		pixels += (int64)(r.right - r.left + 1) * (r.bottom - r.top + 1);
+	}
+	composite_stats_add(kStatPixels, pixels);
+	const size_t w = (size_t)(ub.right - ub.left + 1);
+	const size_t h = (size_t)(ub.bottom - ub.top + 1);
+	static thread_local std::vector<uint8> stageStore;
+	if (stageStore.size() < w * h * 4)
+		stageStore.resize(w * h * 4);
+	// (the other threads must use this thread's buffer, not their own)
+	uint8* const stage = stageStore.data();
+	const size_t stageBPR = w * 4;
+
+	const uint8* srcBase = (const uint8*)srcBg->Bits();
+	const uint32 srcBPR = srcBg->BytesPerRow();
+	uint8* dstBase = (uint8*)dst->Bits();
+	const uint32 dstBPR = dst->BytesPerRow();
+	const int32 allCount = all.CountRects();
+
+	// all three steps for the screen rows y0 to y1
+	const std::function<void(int32, int32)> blendRows = [&](int32 y0, int32 y1) {
+
+		// 1. the desktop under the layers, system memory to system memory
+		for (int32 i = 0; i < allCount; i++) {
+			const clipping_rect r = all.RectAtInt(i);
+			for (int32 y = std::max(r.top, y0); y <= std::min(r.bottom, y1); y++) {
+				memcpy(&stage[(y - ub.top) * stageBPR + (r.left - ub.left) * 4],
+					srcBase + (ptrdiff_t)(y - originY) * srcBPR
+						+ (ptrdiff_t)(r.left - originX) * 4,
+					(size_t)(r.right - r.left + 1) * 4);
+			}
+		}
+
+		// 2. the layers, bottom to top, over it
+		for (size_t l = 0; l < count; l++) {
+			const CompositeLayer& layer = (*layers)[l];
+			const int32 n = parts[l].CountRects();
+			for (int32 i = 0; i < n; i++) {
+				const clipping_rect r = parts[l].RectAtInt(i);
+				if (layer.mesh) {
+					clipping_rect strip = r;
+					strip.top = std::max(r.top, y0);
+					strip.bottom = std::min(r.bottom, y1);
+					if (strip.top <= strip.bottom)
+						blend_mesh(layer, strip, stage, stageBPR, ub.left, ub.top);
+					continue;
+				}
+				for (int32 y = std::max(r.top, y0); y <= std::min(r.bottom, y1); y++) {
+					const uint8* s = layer.origin + (ptrdiff_t)y * layer.stride
+						+ (ptrdiff_t)r.left * 4;
+					uint8* d = &stage[(y - ub.top) * stageBPR
+						+ (r.left - ub.left) * 4];
+					for (int32 x = r.left; x <= r.right; x++, s += 4, d += 4) {
+						const uint32 a = layer.opacity != 0 ? layer.opacity : s[3];
+						if (a == 0)
+							continue;
+						if (a == 255) {
+							d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = 255;
+							continue;
+						}
+						const uint32 na = 255 - a;
+						uint32 t = s[0] * a + d[0] * na + 128;
+						d[0] = (uint8)((t + (t >> 8)) >> 8);
+						t = s[1] * a + d[1] * na + 128;
+						d[1] = (uint8)((t + (t >> 8)) >> 8);
+						t = s[2] * a + d[2] * na + 128;
+						d[2] = (uint8)((t + (t >> 8)) >> 8);
+						d[3] = 255;
+					}
+				}
+			}
+		}
+
+		// 3. to the scanout buffer: written only, row by row
+		for (int32 i = 0; i < allCount; i++) {
+			const clipping_rect r = all.RectAtInt(i);
+			for (int32 y = std::max(r.top, y0); y <= std::min(r.bottom, y1); y++) {
+				memcpy(dstBase + (ptrdiff_t)(y - originY) * dstBPR
+						+ (ptrdiff_t)(r.left - originX) * 4,
+					&stage[(y - ub.top) * stageBPR + (r.left - ub.left) * 4],
+					(size_t)(r.right - r.left + 1) * 4);
+			}
+		}
+	};
+
+	sStripPool.Run(ub.top, ub.bottom, pixels, blendRows);
+}
+
+
 void
 DrmHWInterface::_BlendCursor(RenderingBuffer* srcBg, RenderingBuffer* dst,
 	IntRect area, const BPoint& origin, int32 orientation,
@@ -5939,6 +6285,7 @@ DrmHWInterface::_BlendCursor(RenderingBuffer* srcBg, RenderingBuffer* dst,
 			|| fCursorAndDragBitmap->Bits() == NULL || !fCursorVisible)
 		return;
 
+	CompositeTimer cursorTimer(kStatCursor);
 	IntRect cf = _SoftCursorFrame();
 	if (!cf.IsValid())
 		return;
@@ -5969,6 +6316,16 @@ DrmHWInterface::_BlendCursor(RenderingBuffer* srcBg, RenderingBuffer* dst,
 	crs += (top - (int32)floorf(cf.top))   * crsBPR
 		 + (left - (int32)floorf(cf.left)) * 4;
 
+	// The background under the cursor is the desktop with the transparent
+	// windows over it, as _BlendLayers() made it in dst.
+	std::shared_ptr<const std::vector<CompositeLayer> > layersRef;
+	pthread_mutex_lock(&fLayerMutex);
+	layersRef = fCompositeLayers;
+	pthread_mutex_unlock(&fLayerMutex);
+	static const std::vector<CompositeLayer> kNoLayers;
+	const std::vector<CompositeLayer>& layers
+		= layersRef != NULL ? *layersRef : kNoLayers;
+
 	// Single-buffered presents run on several threads at once.
 	pthread_mutex_lock(&fCursorBlendMutex);
 
@@ -5979,10 +6336,32 @@ DrmHWInterface::_BlendCursor(RenderingBuffer* srcBg, RenderingBuffer* dst,
 			uint8* d = dpx;
 			uint8* c = crs;
 			for (int32 x = left; x <= right; x++) {
+				uint8 px[4] = { s[0], s[1], s[2], 255 };
+				for (size_t l = 0; l < layers.size(); l++) {
+					const int32 dx = x + (int32)origin.x;
+					const int32 dy = y + (int32)origin.y;
+					if (!layers[l].visible.Contains(BPoint(dx, dy)))
+						continue;
+					if (layers[l].mesh) {
+						const clipping_rect one = { dx, dy, dx, dy };
+						blend_mesh(layers[l], one, px, 3, dx, dy);
+						continue;
+					}
+					const uint8* p = layers[l].origin
+						+ (ptrdiff_t)dy * layers[l].stride + (ptrdiff_t)dx * 4;
+					const uint32 la = p[3];
+					if (la == 0)
+						continue;
+					const uint32 na = 255 - la;
+					for (int i = 0; i < 3; i++) {
+						uint32 t = p[i] * la + px[i] * na + 128;
+						px[i] = (uint8)((t + (t >> 8)) >> 8);
+					}
+				}
 				int a = 255 - c[3];
-				d[0] = (uint8)(((s[0] * a + 255) >> 8) + c[0]);
-				d[1] = (uint8)(((s[1] * a + 255) >> 8) + c[1]);
-				d[2] = (uint8)(((s[2] * a + 255) >> 8) + c[2]);
+				d[0] = (uint8)(((px[0] * a + 255) >> 8) + c[0]);
+				d[1] = (uint8)(((px[1] * a + 255) >> 8) + c[1]);
+				d[2] = (uint8)(((px[2] * a + 255) >> 8) + c[2]);
 				s += 4; d += 4; c += 4;
 			}
 			bg  += bgBPR;
@@ -6023,6 +6402,9 @@ DrmHWInterface::CopyBackToFront(const BRect& frame)
 	if (fFrontBuffer == NULL)
 		return B_ERROR;
 
+	// what the transparent windows drew there is finished, as the desktop is
+	composite_publish(frame);
+
 	// The event thread composes and presents the frame.
 	if (fPageFlipEnabled) {
 		_Publish(frame);
@@ -6046,6 +6428,11 @@ DrmHWInterface::CopyBackToFront(const BRect& frame)
 	}
 
 	_BlitRect(&fSource, fWriteTarget, local);
+	{
+		BRegion localRegion(local);
+		_BlendLayers(&fSource, fWriteTarget, localRegion, (int32)fOrigin.x,
+			(int32)fOrigin.y, fPanelOrientation, fPanelReflection);
+	}
 
 	if (!fHardwareCursorEnabled) {
 		BAutolock overlays(fFloatingOverlaysLock);
@@ -6068,8 +6455,10 @@ DrmHWInterface::CopyBackToFront(const BRegion& region)
 		return B_OK;
 
 	if (fPageFlipEnabled) {
-		for (int32 i = 0; i < count; i++)
+		for (int32 i = 0; i < count; i++) {
+			composite_publish(region.RectAt(i));
 			_Publish(region.RectAt(i));
+		}
 		_AddDamage(region);
 		_Wake();
 		return B_OK;

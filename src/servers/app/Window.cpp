@@ -15,6 +15,7 @@
 
 
 #include "Window.h"
+#include "LayerWindow.h"
 
 #include <new>
 #include <stdio.h>
@@ -32,6 +33,7 @@
 #include "ClickTarget.h"
 #include "Decorator.h"
 #include "DecorManager.h"
+#include "Effects.h"
 #include "Desktop.h"
 #include "DrawingEngine.h"
 #include "HWInterface.h"
@@ -316,7 +318,7 @@ Window::BitmapOverlayEnabled()
 bool
 Window::IsRectFullyVisible(View* view, const BRect& screenRect)
 {
-	if (!IsVisible())
+	if (!IsVisible() || IsLayerWindow())
 		return false;
 
 	if (!fContentRegionValid)
@@ -460,7 +462,14 @@ Window::VisibleContentRegion()
 	// regions expected to be locked
 	if (!fVisibleContentRegionValid) {
 		GetContentRegion(&fVisibleContentRegion);
-		fVisibleContentRegion.IntersectWith(&fVisibleRegion);
+		// a layer window has its own pixels: it can draw where it is covered
+		if (!IsLayerWindow())
+			fVisibleContentRegion.IntersectWith(&fVisibleRegion);
+		else {
+			// but not left of or above the screen: the drawing code does not take negative positions
+			BRegion positive(BRect(0, 0, 1000000, 1000000));
+			fVisibleContentRegion.IntersectWith(&positive);
+		}
 	}
 	return fVisibleContentRegion;
 }
@@ -1118,6 +1127,13 @@ Window::EnableUpdateRequests()
 	\param _clickTarget Set by the method to a value identifying the clicked
 		element. If not explicitly set, an invalid click target is assumed.
 */
+bool
+Window::BeginServerDrag(BPoint where)
+{
+	return fWindowBehaviour.IsSet() && fWindowBehaviour->BeginDrag(where);
+}
+
+
 void
 Window::MouseDown(BMessage* message, BPoint where,
 	const ClickTarget& lastClickTarget, int32& clickCount,
@@ -1518,6 +1534,7 @@ void
 Window::SetLook(window_look look, BRegion* updateRegion)
 {
 	fLook = look;
+	_UpdateLayer();
 
 	fContentRegionValid = false;
 		// maybe a resize handle was added...
@@ -1587,6 +1604,7 @@ Window::SetFlags(uint32 flags, BRegion* updateRegion)
 	fFlags = flags & ValidWindowFlags(fFeel);
 	if (!IsNormal())
 		fFlags |= B_SAME_POSITION_IN_ALL_WORKSPACES;
+	_UpdateLayer();
 
 	if ((fFlags & B_SAME_POSITION_IN_ALL_WORKSPACES) != 0)
 		_PropagatePosition();
@@ -2010,6 +2028,8 @@ Window::_TriggerContentRedraw(BRegion& dirty, const BRegion& expose)
 			// the server background waits for the client's redraw
 			fExposeHold.Include(&expose);
 			_SetExposeHold();
+			if (IsLayerWindow())
+				ClearLayerRegion(expose);
 			fTopView->Draw(fDrawingEngine.Get(), &expose, &fContentRegion, true);
 			fDrawingEngine->SetCopyToFrontEnabled(copyToFrontEnabled);
 			fDrawingEngine->UnlockParallelAccess();
@@ -2026,7 +2046,8 @@ void
 Window::DrawExposedBorder(BRegion& dirty)
 {
 	::Decorator* decorator = Decorator();
-	if (decorator == NULL || !IsVisible() || TopLayerStackWindow() != this)
+	if (decorator == NULL || !IsVisible() || TopLayerStackWindow() != this
+		|| effects_is_ghost(this))
 		return;
 
 	BRegion border;
@@ -2060,7 +2081,8 @@ Window::_DrawBorder()
 	// in respond to a REDRAW message having been received, the
 	// clipping lock is held for reading
 	::Decorator* decorator = Decorator();
-	if (!decorator)
+	// (the decorator draws to the screen, which a window dragged see-through does not own)
+	if (!decorator || effects_is_ghost(this))
 		return;
 
 	// construct the region of the border that needs redrawing
@@ -2224,6 +2246,11 @@ Window::BeginUpdate(BPrivate::PortLink& link)
 	fDrawingEngine->SetCopyToFrontEnabled(false);
 
 	if (fDrawingEngine->LockParallelAccess()) {
+		// A layer window is cleared to transparent where the client draws
+		// again, only now that the update holds the region back: cleared when
+		// the client asked for the redraw, it was seen through for a moment.
+		if (IsLayerWindow())
+			ClearLayerRegion(*dirty);
 		fTopView->Draw(GetDrawingEngine(), dirty, &fContentRegion, true);
 
 		fDrawingEngine->UnlockParallelAccess();
@@ -2267,6 +2294,13 @@ Window::EndUpdate()
 
 		if (dirty)
 			dirty->IntersectWith(&VisibleContentRegion());
+
+		// what the client was asked to draw is drawn: a layer window may show it now
+		if (IsLayerWindow()) {
+			BRegion drawn(fCurrentUpdateSession->DirtyRegion());
+			drawn.OffsetBy(-(int32)fFrame.left, -(int32)fFrame.top);
+			fLayer->store->Release(drawn);
+		}
 
 		// Publishing copies the render buffer; SetMode rebuilds it under
 		// the exclusive lock, so hold the parallel lock across it.
@@ -2433,7 +2467,7 @@ Window::DetachFromWindowStack(bool ownStackNeeded)
 	Window* remainingTop = fCurrentStack->TopLayerWindow();
 	if (remainingTop != NULL) {
 		if (decorator != NULL)
-			decorator->SetDrawingEngine(remainingTop->GetDrawingEngine());
+			decorator->SetDrawingEngine(remainingTop->DecoratorEngine());
 		// propagate focus to the decorator
 		remainingTop->SetFocus(remainingTop->IsFocus());
 		remainingTop->SetLook(remainingTop->Look(), NULL);
@@ -2545,7 +2579,7 @@ Window::MoveToTopStackLayer()
 	::Decorator* decorator = Decorator();
 	if (decorator == NULL)
 		return false;
-	decorator->SetDrawingEngine(GetDrawingEngine());
+	decorator->SetDrawingEngine(DecoratorEngine());
 	SetLook(Look(), NULL);
 	decorator->SetTopTab(PositionInStack());
 	return fCurrentStack->MoveToTopLayer(this);

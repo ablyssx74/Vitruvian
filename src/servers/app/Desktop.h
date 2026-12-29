@@ -28,6 +28,9 @@
 #include <String.h>
 #include <Window.h>
 
+#include <utility>
+#include <vector>
+
 #include <ServerProtocolStructs.h>
 
 #include <PointerControlCore.h>
@@ -241,6 +244,12 @@ public:
 			void				ShowWindow(Window* window);
 			void				HideWindow(Window* window,
 									bool fromMinimize = false);
+			// See-through dragging (Effects.h)
+			void				BeginDragEffect(Window* window, BPoint where);
+			void				EndDragEffect(Window* window);
+			// for the wobbly thread, with all windows locked; false: it is done
+			bool				StepDragEffect(bool rested);
+			bool				StepLampEffect(bool done);
 			void				MinimizeWindow(Window* window, bool minimize);
 
 	// Screen lock: only the unlock team's windows stay visible. Request*
@@ -413,6 +422,13 @@ private:
 			void				_NotifyAllWindows();
 			void				_RebuildClippingForAllWindows(
 									BRegion& stillAvailableOnScreen);
+			void				_PublishLayers();
+			void				_ShowAsItIs(Window* window);
+			void				_EndLamp(bool finishRestore);
+			BPoint				_LampTarget(Window* window);
+			void				_LayerStateChanged(Window* window,
+									const BRegion& before);
+			void				_BlendAgain(const BRegion& region);
 			void				_TriggerWindowRedrawing(
 									BRegion& dirtyRegion, BRegion& exposeRegion);
 			void				_SetBackground(BRegion& background);
@@ -497,6 +513,8 @@ private:
 			BRWLocker			fWindowLock;
 
 			BRegion				fBackgroundRegion;
+			// what _PublishLayers() handed over last: whose pixels, and where
+			std::vector<std::pair<const void*, BRegion> > fPublishedLayers;
 			BRegion				fScreenRegion;
 
 			Window*				fMouseEventWindow;

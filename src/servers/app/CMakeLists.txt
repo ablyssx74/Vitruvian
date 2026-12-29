@@ -82,6 +82,8 @@ Server(
 		MessageLooper.cpp
 		OffscreenServerWindow.cpp
 		OffscreenWindow.cpp
+		Effects.cpp
+	LayerWindow.cpp
 		OutputAddonManager.cpp
 		PictureBoundingBoxPlayer.cpp
 		ProfileMessageSupport.cpp

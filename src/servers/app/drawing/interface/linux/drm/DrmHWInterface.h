@@ -337,6 +337,7 @@ private:
 
 class DrmHWInterface : public HWInterface {
 public:
+			bool				BlendsLayers() const;
 								DrmHWInterface();
 	virtual						~DrmHWInterface();
 
@@ -644,6 +645,18 @@ private:
 									const BRect& frame, int32 orientation,
 									int32 reflection);
 
+			// transparent windows (see LayerWindow.h), blended over what was
+			// just copied to dst; local is in the output's own coordinates
+	virtual	void				SetCompositeLayers(
+									std::vector<CompositeLayer>& layers);
+	virtual	void				BlendLayersInto(uint8* bits, uint32 bytesPerRow,
+									const BRect& area);
+			void				_BlendLayers(RenderingBuffer* srcBg,
+									RenderingBuffer* dst,
+									const BRegion& local, int32 originX,
+									int32 originY, int32 orientation,
+									int32 reflection);
+
 			// srcBg and area are the output's own; origin is where the
 			// output sits on the desktop.
 			void				_BlendCursor(RenderingBuffer* srcBg,
@@ -817,6 +830,9 @@ private:
 			// held across a LockExclusiveAccess: the flip handler runs on
 			// the event thread and must not block on the mode lock, which
 			// SetMode() holds while it waits for that very handler.
+			mutable std::shared_ptr<const std::vector<CompositeLayer> >
+								fCompositeLayers;
+			mutable pthread_mutex_t	fLayerMutex = PTHREAD_MUTEX_INITIALIZER;
 			pthread_mutex_t		fFlipMutex;
 			// Bumped whenever buffers are torn down or a drain gives up on
 			// an in-flight flip; a completion event whose token generation

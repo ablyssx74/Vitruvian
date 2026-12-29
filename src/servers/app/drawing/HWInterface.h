@@ -21,7 +21,9 @@
 #include <video_overlay.h>
 
 #include <map>
+#include <memory>
 #include <new>
+#include <vector>
 
 #include "IntRect.h"
 #include "BRWLocker.h"
@@ -39,6 +41,23 @@ class RenderingBuffer;
 class ServerBitmap;
 
 struct gbm_device;
+
+
+// A transparent window the screen compositor blends over the desktop (see LayerWindow.h): its pixels are read as
+// origin + y * stride + x * 4 for the SCREEN pixel (x, y), and only inside 'visible'.
+struct LayerMesh;
+
+
+struct CompositeLayer {
+			const uint8*		origin;
+			uint32				stride;
+			BRegion				visible;
+			std::shared_ptr<void> keepAlive;
+			// 0: the pixels' own alpha. Else every visible pixel is shown this opaque.
+			uint8				opacity = 0;
+			// set: the pixels are drawn bent (LayerMesh.h), anywhere inside 'visible'
+			std::shared_ptr<const LayerMesh> mesh;
+};
 
 
 class HWInterfaceListener {
@@ -178,6 +197,16 @@ public:
 
 	virtual	void				SetDragBitmap(const ServerBitmap* bitmap,
 									const BPoint& offsetFromCursor);
+
+	// transparent windows, bottom to top; nothing for an interface that
+	// cannot blend them
+	virtual	void				SetCompositeLayers(
+									std::vector<CompositeLayer>& /*layers*/) {}
+	// the same windows over a copy of the screen, for a screenshot: bits is
+	// 32 bit, and its first pixel is area's left top
+	virtual	void				BlendLayersInto(uint8* /*bits*/,
+									uint32 /*bytesPerRow*/,
+									const BRect& /*area*/) {}
 
 	// overlay support
 	virtual overlay_token		AcquireOverlayChannel();

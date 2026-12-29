@@ -215,8 +215,16 @@ struct DefaultWindowBehaviour::DragState : MouseTrackingState {
 		bool activateOnMouseUp, bool minimizeCheckOnMouseUp)
 		:
 		MouseTrackingState(behavior, where, activateOnMouseUp,
-			minimizeCheckOnMouseUp)
+			minimizeCheckOnMouseUp),
+		fMoved(false)
 	{
+	}
+
+	virtual void ExitState(State* nextState)
+	{
+		if (fMoved)
+			fDesktop->EndDragEffect(fWindow);
+		MouseTrackingState::ExitState(nextState);
 	}
 
 	virtual bool MouseDown(BMessage* message, BPoint where, bool& _unhandled)
@@ -240,6 +248,12 @@ struct DefaultWindowBehaviour::DragState : MouseTrackingState {
 			BPoint oldLeftTop = fWindow->Frame().LeftTop();
 
 			fBehavior.AlterDeltaForSnap(fWindow, delta, now);
+			// (not on a mere click: only once the window moves)
+			if (!fMoved && (delta.x != 0 || delta.y != 0)) {
+				fMoved = true;
+				// (where the pointer holds it)
+				fDesktop->BeginDragEffect(fWindow, fLastMousePosition);
+			}
 			fDesktop->MoveWindowBy(fWindow, delta.x, delta.y);
 
 			// constrain delta to true change in position
@@ -247,6 +261,8 @@ struct DefaultWindowBehaviour::DragState : MouseTrackingState {
 		} else
 			delta = BPoint(0, 0);
 	}
+
+	bool	fMoved;
 };
 
 
@@ -954,6 +970,17 @@ DefaultWindowBehaviour::MouseDown(BMessage* message, BPoint where,
 	}
 
 	return true;
+}
+
+
+bool
+DefaultWindowBehaviour::BeginDrag(BPoint where)
+{
+	if (fState.IsSet() || (fWindow->Flags() & B_NOT_MOVABLE) != 0)
+		return false;
+
+	_NextState(new (std::nothrow) DragState(*this, where, false, false));
+	return fState.IsSet();
 }
 
 

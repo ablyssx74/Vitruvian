@@ -33,6 +33,7 @@
 #include <Debug.h>
 #include <debugger.h>
 #include <DirectWindow.h>
+#include "LayerWindow.h"
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <LinkSender.h>
@@ -55,6 +56,8 @@
 #include "AppServer.h"
 #include "ClickTarget.h"
 #include "DecorManager.h"
+#include "Effects.h"
+#include "LayerMesh.h"
 #include "DesktopSettingsPrivate.h"
 #include "DrawingEngine.h"
 #include "GlobalFontManager.h"
@@ -2109,6 +2112,21 @@ Desktop::ActivateWindow(Window* window)
 		}
 	}
 
+	// (magic lamp: it is shown when it has poured out, see StepLampEffect())
+	bool restoring = false;
+	const bool poured = window->IsMinimized() && effects_lamp_window(this, &restoring) == window && restoring;
+	if (poured && !effects_lamp_arrived())
+		return;
+	if (window->IsMinimized() && !poured) {
+		_EndLamp(true);
+		if (effects_lamp_start(this, window, _LampTarget(window), true)) {
+			effects_lamp_forget(window);
+			_PublishLayers();
+			return;
+		}
+		effects_lamp_forget(window);
+	}
+
 	if (window->IsMinimized()) {
 		// Unlike WindowAction(), this is called from the application itself,
 		// so we will just unminimize the window here.
@@ -2303,6 +2321,8 @@ Desktop::HideWindow(Window* window, bool fromMinimize)
 	if (!LockAllWindows())
 		return;
 
+	_ShowAsItIs(window);
+
 	window->SetHidden(true);
 	fFocusList.RemoveWindow(window);
 
@@ -2363,6 +2383,12 @@ Desktop::MinimizeWindow(Window* window, bool minimize)
 		return;
 
 	if (minimize && !window->IsHidden()) {
+		_EndLamp(true);
+		_ShowAsItIs(window);
+		// (the picture is up before the window goes, so that nothing shows through between)
+		if (effects_lamp_capture(this, window, fScreenRegion)
+			&& effects_lamp_start(this, window, _LampTarget(window), false))
+			_PublishLayers();
 		HideWindow(window, true);
 		window->SetMinimized(minimize);
 		NotifyWindowMinimized(window, minimize);
@@ -2373,6 +2399,200 @@ Desktop::MinimizeWindow(Window* window, bool minimize)
 	}
 
 	UnlockAllWindows();
+}
+
+
+void
+Desktop::BeginDragEffect(Window* window, BPoint where)
+{
+	AutoWriteLocker _(fWindowLock);
+
+	Window* topWindow = window->TopLayerStackWindow();
+	if (topWindow != NULL)
+		window = topWindow;
+	// (stacked windows share a tab and border: left as they are)
+	WindowStack* stack = window->GetWindowStack();
+	if ((stack != NULL && stack->CountWindows() > 1) || !window->IsVisible())
+		return;
+
+	// one still settling is grabbed again, or comes to rest at once
+	if (effects_grab_again(window, where))
+		return;
+	Window* settling = effects_ghost(this);
+	if (settling != NULL)
+		_ShowAsItIs(settling);
+
+	BRegion dirty(window->VisibleRegion());
+	if (!effects_begin_drag(this, window, fScreenRegion, where))
+		return;
+
+	BRegion background;
+	_RebuildClippingForAllWindows(background);
+	_SetBackground(background);
+	MarkDirty(dirty);
+	_BlendAgain(dirty);
+
+	// the program draws what the screen did not have (what is left of or above
+	// the screen is drawn as it is dragged back)
+	BRegion missing(window->VisibleContentRegion());
+	missing.Exclude(&fScreenRegion);
+	if (missing.CountRects() > 0)
+		window->ProcessDirtyRegion(missing, missing);
+}
+
+
+void
+Desktop::EndDragEffect(Window* window)
+{
+	AutoWriteLocker _(fWindowLock);
+
+	Window* topWindow = window->TopLayerStackWindow();
+	if (topWindow != NULL)
+		window = topWindow;
+	// (a wobbling window settles first)
+	if (!effects_release(window))
+		_ShowAsItIs(window);
+}
+
+
+bool
+Desktop::StepDragEffect(bool rested)
+{
+	Window* window = effects_ghost(this);
+	if (window == NULL)
+		return false;
+	if (rested) {
+		_ShowAsItIs(window);
+		return false;
+	}
+	_PublishLayers();
+	return true;
+}
+
+
+bool
+Desktop::StepLampEffect(bool done)
+{
+	bool restoring = false;
+	Window* window = effects_lamp_window(this, &restoring);
+	if (window == NULL)
+		return false;
+	if (done || (!restoring && effects_lamp_arrived())) {
+		_EndLamp(true);
+		return false;
+	}
+	// (poured out: the window is shown while the picture still covers it)
+	if (restoring && window->IsMinimized() && effects_lamp_arrived())
+		ActivateWindow(window);
+	_PublishLayers();
+	return true;
+}
+
+
+//!	The magic lamp animation is over, or has to be. The all window lock must be held.
+void
+Desktop::_EndLamp(bool finishRestore)
+{
+	bool restoring = false;
+	Window* window = effects_lamp_window(this, &restoring);
+	if (window == NULL)
+		return;
+	BRegion drawn;
+	effects_lamp_stop(drawn);
+	if (restoring && finishRestore && window->IsMinimized()) {
+		// as ActivateWindow() would have done at once
+		ActivateWindow(window);
+	}
+	_PublishLayers();
+	_BlendAgain(drawn);
+}
+
+
+//!	Where hDesktop has the icon of this program, as it wrote it down (see hDesktop's PublishIconPlaces()).
+static bool
+dock_icon_place(team_id team, const char* signature, BPoint& place)
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("hdesktop_icon_places") != B_OK)
+		return false;
+	FILE* file = fopen(path.Path(), "r");
+	if (file == NULL)
+		return false;
+	bool bySignature = false, byTeam = false;
+	char line[1024];
+	while (!byTeam && fgets(line, sizeof(line), file) != NULL) {
+		int x, y, length = 0;
+		char other[B_MIME_TYPE_LENGTH];
+		if (sscanf(line, "%d %d %239s%n", &x, &y, other, &length) != 3)
+			continue;
+		const char* rest = line + length;
+		int number = 0, used = 0;
+		while (!byTeam && sscanf(rest, "%d%n", &number, &used) == 1) {
+			byTeam = number == team;
+			rest += used;
+		}
+		// (a program may run more than once: its team says which, the signature is the next best)
+		if (byTeam || (!bySignature && strcasecmp(signature, other) == 0)) {
+			place.Set(x, y);
+			bySignature = true;
+		}
+	}
+	fclose(file);
+	return byTeam || bySignature;
+}
+
+
+//!	Where a minimized window goes: its icon in the dock of hDesktop if that runs, else the Deskbar.
+BPoint
+Desktop::_LampTarget(Window* window)
+{
+	const BRect frame = window->Frame();
+	BPoint target((frame.left + frame.right) / 2, fScreenRegion.Frame().bottom);
+	for (Window* other = CurrentWindows().LastWindow(); other != NULL;
+			other = other->PreviousWindow(fCurrentWorkspace)) {
+		if (other->IsHidden() || other->ServerWindow()->App() == NULL)
+			continue;
+		const char* signature = other->ServerWindow()->App()->Signature();
+		const BRect there = other->Frame();
+		if (strcasecmp(signature, "application/x-vnd.hdesktop") == 0 && strcmp(other->Title(), "hdesktop dock") == 0) {
+			BPoint place;
+			ServerApp* app = window->ServerWindow()->App();
+			if (app != NULL && dock_icon_place(window->ServerWindow()->ClientTeam(), app->Signature(), place)
+				&& there.Contains(place))
+				return place;
+			// (a program hDesktop could not be matched with: under the pointer, if that is what clicked it)
+			BPoint pointer = HWInterface()->CursorPosition();
+			if (there.Contains(pointer))
+				return BPoint(pointer.x, (there.top + there.bottom) / 2);
+			// its window is a strip of the screen with the icons in the middle of it
+			const float middle = (there.left + there.right) / 2, spread = there.Width() / 8;
+			return BPoint(std::max(middle - spread, std::min(middle + spread, (frame.left + frame.right) / 2)),
+				(there.top + there.bottom) / 2);
+		}
+		if (strcasecmp(signature, "application/x-vnd.Be-TSKB") == 0)
+			target = BPoint((there.left + there.right) / 2, (there.top + there.bottom) / 2);
+	}
+	return target;
+}
+
+
+//!	The window stops being see-through, if it is one. The all window lock must be held.
+void
+Desktop::_ShowAsItIs(Window* window)
+{
+	BRegion shown(window->VisibleRegion());
+	if (!effects_end_drag(window, shown))
+		return;
+
+	BRegion background;
+	_RebuildClippingForAllWindows(background);
+	_SetBackground(background);
+	// (its pixels are on the screen already: see Window::EndDragLayer. Only the border is drawn anew, which its
+	// decorator has not done while the window was dragged)
+	BRegion border(window->VisibleRegion());
+	window->DrawExposedBorder(border);
+	shown.Include(&window->VisibleRegion());
+	_BlendAgain(shown);
 }
 
 
@@ -2418,6 +2638,9 @@ Desktop::MoveWindowBy(Window* window, float x, float y, int32 workspace)
 
 	// the dirty region starts with the visible area of the window being moved
 	BRegion newDirtyRegion(window->VisibleRegion());
+	BRegion oldContent;
+	if (window->IsLayerWindow())
+		oldContent = window->VisibleContentRegion();
 
 	// stop direct frame buffer access
 	bool direct = false;
@@ -2430,6 +2653,50 @@ Desktop::MoveWindowBy(Window* window, float x, float y, int32 workspace)
 
 	BRegion background;
 	_RebuildClippingForAllWindows(background);
+
+	if (window->IsBorderedLayer()) {
+		// nothing of it can be copied: both places are drawn and blended again
+		newDirtyRegion.Include(&window->VisibleRegion());
+		_SetBackground(background);
+		_WindowChanged(window);
+		MarkDirty(newDirtyRegion);
+		_BlendAgain(newDirtyRegion);
+		BRegion appeared(window->VisibleContentRegion());
+		BRegion before(oldContent);
+		before.OffsetBy((int32)x, (int32)y);
+		appeared.Exclude(&before);
+		if (appeared.CountRects() > 0)
+			window->ProcessDirtyRegion(appeared, appeared);
+		if (direct) {
+			window->ServerWindow()->HandleDirectConnection(
+				B_DIRECT_START | B_BUFFER_MOVED | B_CLIPPING_MODIFIED);
+		}
+		NotifyWindowMoved(window);
+		return;
+	}
+
+	if (window->IsLayerWindow()) {
+		// no pixels of the desktop move: both places are blended again
+		newDirtyRegion.Include(&window->VisibleRegion());
+		_SetBackground(background);
+		_WindowChanged(window);
+		_BlendAgain(newDirtyRegion);
+		// (what comes back from beyond the screen's left or top edge is drawn now)
+		{
+			BRegion appeared(window->VisibleContentRegion());
+			BRegion before(oldContent);
+			before.OffsetBy((int32)x, (int32)y);
+			appeared.Exclude(&before);
+			if (appeared.CountRects() > 0)
+				window->ProcessDirtyRegion(appeared, appeared);
+		}
+		if (direct) {
+			window->ServerWindow()->HandleDirectConnection(
+				B_DIRECT_START | B_BUFFER_MOVED | B_CLIPPING_MODIFIED);
+		}
+		NotifyWindowMoved(window);
+		return;
+	}
 
 	// construct the region that is possible to be blitted
 	// to move the contents of the window
@@ -2536,6 +2803,22 @@ Desktop::ResizeWindowBy(Window* window, float x, float y)
 
 	BRegion background;
 	_RebuildClippingForAllWindows(background);
+
+	if (window->IsLayerWindow()) {
+		// the window drew itself again (a new store); the desktop is as it was
+		previouslyOccupiedRegion.Include(&window->VisibleRegion());
+		_SetBackground(background);
+		_WindowChanged(window);
+		if (window->IsBorderedLayer())
+			MarkDirty(previouslyOccupiedRegion);
+		_BlendAgain(previouslyOccupiedRegion);
+		if (direct) {
+			window->ServerWindow()->HandleDirectConnection(
+				B_DIRECT_START | B_BUFFER_RESIZED | B_CLIPPING_MODIFIED);
+		}
+		NotifyWindowResized(window);
+		return;
+	}
 
 	// we just care for the region outside the window
 	previouslyOccupiedRegion.Exclude(&window->VisibleRegion());
@@ -2675,6 +2958,11 @@ Desktop::RemoveWindow(Window *window)
 	bool wasUnlock = fScreenLocked && IsUnlockWindow(window);
 
 	LockAllWindows();
+
+	_ShowAsItIs(window);
+	if (effects_lamp_window(this, NULL) == window)
+		_EndLamp(false);
+	effects_lamp_forget(window);
 
 	// Drop our hold now: UnlockScreen() must not show a reused address.
 	fLockHiddenWindows.RemoveItem(window);
@@ -2839,11 +3127,16 @@ Desktop::SetWindowLook(Window* window, window_look newLook)
 	AutoWriteLocker _(fWindowLock);
 
 	BRegion dirty;
+	const bool wasLayer = window->IsLayerWindow();
+	BRegion before(window->VisibleRegion());
 	window->SetLook(newLook, &dirty);
 		// TODO: test what happens when the window
 		// finds out it needs to resize itself...
 
-	RebuildAndRedrawAfterWindowChange(window, dirty);
+	if (window->IsLayerWindow() != wasLayer)
+		_LayerStateChanged(window, before);
+	else
+		RebuildAndRedrawAfterWindowChange(window, dirty);
 
 	NotifyWindowLookChanged(window, newLook);
 }
@@ -2955,17 +3248,24 @@ Desktop::SetWindowFeel(Window* window, window_feel newFeel)
 void
 Desktop::SetWindowFlags(Window *window, uint32 newFlags)
 {
-	if (window->Flags() == newFlags)
+	// (the see-through bit is not one of Flags(): compared on its own)
+	if (window->Flags() == (newFlags & ~kLayerWindowFlag)
+		&& ((newFlags ^ window->OriginalFlags()) & kLayerWindowFlag) == 0)
 		return;
 
 	AutoWriteLocker _(fWindowLock);
 
 	BRegion dirty;
+	const bool wasLayer = window->IsLayerWindow();
+	BRegion before(window->VisibleRegion());
 	window->SetFlags(newFlags, &dirty);
 		// TODO: test what happens when the window
 		// finds out it needs to resize itself...
 
-	RebuildAndRedrawAfterWindowChange(window, dirty);
+	if (window->IsLayerWindow() != wasLayer)
+		_LayerStateChanged(window, before);
+	else
+		RebuildAndRedrawAfterWindowChange(window, dirty);
 }
 
 
@@ -2994,6 +3294,9 @@ Desktop::WindowAt(BPoint where)
 			continue;
 		// Locked: only unlock windows are clickable.
 		if (fScreenLocked && !IsUnlockWindow(window))
+			continue;
+		// a transparent window lets the mouse through where it is clear
+		if (window->IsLayerWindow() && window->PassesMouseThrough(where))
 			continue;
 		return window->StackedWindowAt(where);
 	}
@@ -4502,6 +4805,13 @@ Desktop::_ShowWindow(Window* window, bool affectsOtherWindows)
 
 	BRegion dirty(window->VisibleRegion());
 
+	if (window->IsLayerWindow()) {
+		// first picture from the client; the desktop below is as it was
+		window->ProcessDirtyRegion(dirty, dirty);
+		_BlendAgain(dirty);
+		return;
+	}
+
 	if (!affectsOtherWindows) {
 		// everything that is now visible in the
 		// window needs a redraw, but other windows
@@ -4541,7 +4851,55 @@ Desktop::_HideWindow(Window* window)
 	_SetBackground(background);
 	_WindowChanged(window);
 
+	if (window->IsLayerWindow()) {
+		_BlendAgain(dirty);
+		// (its tab and border were on the screen)
+		if (window->Look() == B_NO_BORDER_WINDOW_LOOK)
+			return;
+	}
+
 	MarkDirty(dirty);
+}
+
+
+/*!	A window on the screen got pixels of its own, or gave them up: what is
+	below it is drawn again, and so is the window.
+*/
+void
+Desktop::_LayerStateChanged(Window* window, const BRegion& before)
+{
+	BRegion background;
+	_RebuildClippingForAllWindows(background);
+	_SetBackground(background);
+	_WindowChanged(window);
+
+	if (window->IsHidden())
+		return;
+
+	BRegion area(before);
+	area.Include(&window->VisibleRegion());
+	if (window->IsLayerWindow()) {
+		BRegion all(window->VisibleRegion());
+		window->ProcessDirtyRegion(all, all);
+	}
+	MarkDirty(area);
+	_BlendAgain(area);
+}
+
+
+/*!	Has the screen put the transparent windows over the desktop again in
+	\a region. Nothing below them changed, so nothing is drawn again.
+*/
+void
+Desktop::_BlendAgain(const BRegion& region)
+{
+	::HWInterface* screen = HWInterface();
+	if (screen == NULL || region.CountRects() == 0)
+		return;
+	if (screen->LockParallelAccess()) {
+		screen->InvalidateRegion(region);
+		screen->UnlockParallelAccess();
+	}
 }
 
 
@@ -4878,8 +5236,97 @@ Desktop::_RebuildClippingForAllWindows(BRegion& stillAvailableOnScreen)
 			}
 
 			// that windows region is not available on screen anymore
-			stillAvailableOnScreen.Exclude(&window->VisibleRegion());
+			// (a transparent window leaves the windows below it theirs)
+			BRegion opaque;
+			window->GetOpaqueRegion(opaque);
+			stillAvailableOnScreen.Exclude(&opaque);
 		}
+	}
+
+	_PublishLayers();
+}
+
+
+/*!	Hands the transparent windows, bottom to top, to the screen compositor. */
+void
+Desktop::_PublishLayers()
+{
+	std::vector<CompositeLayer> layers;
+	BRegion above;
+	BRegion bent;
+	bool wobbling = false;
+	for (Window* window = CurrentWindows().LastWindow(); window != NULL;
+			window = window->PreviousWindow(fCurrentWorkspace)) {
+		if (window->IsHidden())
+			continue;
+		if (!window->IsLayerWindow()) {
+			above.Include(&window->VisibleRegion());
+			continue;
+		}
+		if (window->IsBorderedLayer()) {
+			BRegion border;
+			window->GetOpaqueRegion(border);
+			above.Include(&border);
+		}
+		CompositeLayer layer;
+		window->DescribeLayer(layer);
+		if (layer.mesh) {
+			BRegion area(layer.mesh->Bounds());
+			area.IntersectWith(&fScreenRegion);
+			area.Exclude(&above);
+			layer.visible = area;
+			bent = area;
+			wobbling = true;
+		}
+		layers.insert(layers.begin(), layer);
+	}
+	if (HWInterface() != NULL)
+		composite_stats_add(kStatLayers, layers.size());
+	CompositeLayer picture;
+	const bool pouring = effects_lamp_layer(this, picture);
+	BRegion poured;
+	if (pouring) {
+		poured.Set(picture.mesh->Bounds());
+		poured.IntersectWith(&fScreenRegion);
+		picture.visible = poured;
+		layers.push_back(picture);
+	}
+	if (HWInterface() != NULL)
+		HWInterface()->SetCompositeLayers(layers);
+
+	// Where the list is not as it was, the screen is blended again: what is
+	// raised over a transparent window must not keep showing it.
+	std::vector<std::pair<const void*, BRegion> > published;
+	for (size_t i = 0; i < layers.size(); i++) {
+		published.push_back(std::make_pair(
+			(const void*)layers[i].keepAlive.get(), layers[i].visible));
+	}
+	BRegion changed;
+	for (size_t i = 0; i < published.size() || i < fPublishedLayers.size();
+			i++) {
+		if (i < published.size() && i < fPublishedLayers.size()
+			&& published[i].first == fPublishedLayers[i].first
+			&& published[i].second == fPublishedLayers[i].second)
+			continue;
+		if (i < published.size())
+			changed.Include(&published[i].second);
+		if (i < fPublishedLayers.size())
+			changed.Include(&fPublishedLayers[i].second);
+	}
+	fPublishedLayers.swap(published);
+	_BlendAgain(changed);
+	if (pouring) {
+		BRegion dirty(poured);
+		effects_lamp_swap_drawn(dirty);
+		dirty.Include(&poured);
+		_BlendAgain(dirty);
+	}
+	if (wobbling) {
+		// where it was and where it is now
+		BRegion dirty(bent);
+		effects_swap_drawn(dirty);
+		dirty.Include(&bent);
+		_BlendAgain(dirty);
 	}
 }
 
@@ -4890,9 +5337,23 @@ Desktop::_TriggerWindowRedrawing(BRegion& dirtyRegion, BRegion& exposeRegion)
 	// send redraw messages to all windows intersecting the dirty region
 	for (Window* window = CurrentWindows().LastWindow(); window != NULL;
 			window = window->PreviousWindow(fCurrentWorkspace)) {
-		if (!window->IsHidden()
-			&& dirtyRegion.Intersects(window->VisibleRegion().Frame()))
+		// (a layer window keeps its own pixels: what changed below it is
+		// only blended again. A tab and border it has are on the screen.)
+		if (window->IsHidden()
+			|| !dirtyRegion.Intersects(window->VisibleRegion().Frame()))
+			continue;
+		if (!window->IsLayerWindow())
 			window->ProcessDirtyRegion(dirtyRegion, exposeRegion);
+		else if (window->IsBorderedLayer()) {
+			BRegion border;
+			window->GetOpaqueRegion(border);
+			border.IntersectWith(&dirtyRegion);
+			if (border.CountRects() > 0) {
+				BRegion expose(exposeRegion);
+				expose.IntersectWith(&border);
+				window->ProcessDirtyRegion(border, expose);
+			}
+		}
 	}
 }
 
@@ -4954,10 +5415,13 @@ Desktop::RebuildAndRedrawAfterWindowChange(Window* changedWindow,
 			}
 
 			// that windows region is not available on screen anymore
-			stillAvailableOnScreen.Exclude(&window->VisibleRegion());
+			BRegion opaque;
+			window->GetOpaqueRegion(opaque);
+			stillAvailableOnScreen.Exclude(&opaque);
 		}
 	}
 
+	_PublishLayers();
 	_SetBackground(stillAvailableOnScreen);
 	_WindowChanged(changedWindow);
 
@@ -5354,6 +5818,11 @@ Desktop::_SetCurrentWorkspaceConfiguration()
 void
 Desktop::_SetWorkspace(int32 index, bool moveFocusWindow)
 {
+	// (a window being dragged along is solid again)
+	_EndLamp(false);
+	if (Window* ghost = effects_ghost(this))
+		_ShowAsItIs(ghost);
+
 	ASSERT_BRW_WRITE_LOCKED(fWindowLock);
 
 	int32 previousIndex = fCurrentWorkspace;

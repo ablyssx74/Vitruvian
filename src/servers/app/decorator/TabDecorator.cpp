@@ -18,6 +18,7 @@
 /*!	Decorator made up of tabs */
 
 
+#include "Effects.h"
 #include "TabDecorator.h"
 
 #include <algorithm>
@@ -98,6 +99,10 @@ TabDecorator::~TabDecorator()
 void
 TabDecorator::Draw(BRect updateRect)
 {
+	// the drawing engine is the screen's, which a window dragged see-through does not own
+	if (effects_is_ghost_decorator(this))
+		return;
+
 	STRACE(("TabDecorator::Draw(BRect "
 		"updateRect(l:%.1f, t:%.1f, r:%.1f, b:%.1f))\n",
 		updateRect.left, updateRect.top, updateRect.right, updateRect.bottom));
@@ -117,6 +122,10 @@ TabDecorator::Draw(BRect updateRect)
 void
 TabDecorator::Draw()
 {
+	// the drawing engine is the screen's, which a window dragged see-through does not own
+	if (effects_is_ghost_decorator(this))
+		return;
+
 	STRACE(("TabDecorator: Draw()"));
 
 	fDrawingEngine->SetDrawState(&fDrawState);

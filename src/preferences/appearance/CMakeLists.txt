@@ -5,6 +5,7 @@ Application(Appearance
 	AppearanceWindow.cpp
 	Colors.cpp
 	ColorsView.cpp
+	EffectsSettingsView.cpp
 	FakeScrollBar.cpp
 	FontSelectionView.cpp
 	FontView.cpp

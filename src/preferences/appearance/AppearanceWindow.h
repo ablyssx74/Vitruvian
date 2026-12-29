@@ -18,6 +18,7 @@
 #include <TabView.h>
 
 class ColorsView;
+class EffectsSettingsView;
 class AntialiasingSettingsView;
 class FontView;
 class LookAndFeelSettingsView;
@@ -34,6 +35,7 @@ private:
 			bool					_IsRevertable() const;
 
 		ColorsView*					fColorsView;
+		EffectsSettingsView*		fEffectsSettings;
 		BButton*					fDefaultsButton;
 		BButton*					fRevertButton;
 

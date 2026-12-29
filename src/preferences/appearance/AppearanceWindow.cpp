@@ -21,6 +21,7 @@
 
 #include "AntialiasingSettingsView.h"
 #include "ColorsView.h"
+#include "EffectsSettingsView.h"
 #include "FontView.h"
 #include "LookAndFeelSettingsView.h"
 
@@ -58,10 +59,13 @@ AppearanceWindow::AppearanceWindow(BRect frame)
 	fAntialiasingSettings = new AntialiasingSettingsView(
 		B_TRANSLATE("Antialiasing"));
 
+	fEffectsSettings = new EffectsSettingsView(B_TRANSLATE("Effects"));
+
 	tabView->AddTab(fFontSettings);
 	tabView->AddTab(fColorsView);
 	tabView->AddTab(fLookAndFeelSettings);
 	tabView->AddTab(fAntialiasingSettings);
+	tabView->AddTab(fEffectsSettings);
 	tabView->SetBorder(B_NO_BORDER);
 
 	_UpdateButtons();
@@ -92,6 +96,7 @@ AppearanceWindow::MessageReceived(BMessage *message)
 			fColorsView->SetDefaults();
 			fLookAndFeelSettings->SetDefaults();
 			fAntialiasingSettings->SetDefaults();
+			fEffectsSettings->SetDefaults();
 
 			_UpdateButtons();
 			break;
@@ -101,6 +106,7 @@ AppearanceWindow::MessageReceived(BMessage *message)
 			fColorsView->Revert();
 			fLookAndFeelSettings->Revert();
 			fAntialiasingSettings->Revert();
+			fEffectsSettings->Revert();
 
 			_UpdateButtons();
 			break;
@@ -130,7 +136,8 @@ AppearanceWindow::_IsDefaultable() const
 	return fFontSettings->IsDefaultable()
 		|| fColorsView->IsDefaultable()
 		|| fLookAndFeelSettings->IsDefaultable()
-		|| fAntialiasingSettings->IsDefaultable();
+		|| fAntialiasingSettings->IsDefaultable()
+		|| fEffectsSettings->IsDefaultable();
 }
 
 
@@ -144,5 +151,6 @@ AppearanceWindow::_IsRevertable() const
 	return fFontSettings->IsRevertable()
 		|| fColorsView->IsRevertable()
 		|| fLookAndFeelSettings->IsRevertable()
-		|| fAntialiasingSettings->IsRevertable();
+		|| fAntialiasingSettings->IsRevertable()
+		|| fEffectsSettings->IsRevertable();
 }

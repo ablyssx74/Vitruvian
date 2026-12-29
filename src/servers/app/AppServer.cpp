@@ -11,6 +11,7 @@
  */
 
 
+#include "LayerWindow.h"
 #include "AppServer.h"
 
 #include <errno.h>
@@ -450,6 +451,7 @@ main(int argc, char** argv)
 	status_t status;
 	AppServer* server = new AppServer(&status);
 	if (status == B_OK) {
+		composite_announce();
 		if (pipe2(sSignalPipe, O_CLOEXEC) == 0) {
 			resume_thread(spawn_thread(signal_thread, "signals",
 				B_LOW_PRIORITY, NULL));

@@ -27,6 +27,9 @@ public:
 	virtual	bool				MouseDown(BMessage* message, BPoint where,
 									int32 lastHitRegion, int32& clickCount,
 									int32& _hitRegion) = 0;
+			// A drag that the program asks for (it has a title bar of its own),
+			// as if the window had been grabbed by its tab.
+	virtual	bool				BeginDrag(BPoint where) { return false; }
 	virtual	void				MouseUp(BMessage* message, BPoint where) = 0;
 	virtual	void				MouseMoved(BMessage *message, BPoint where,
 									bool isFake) = 0;

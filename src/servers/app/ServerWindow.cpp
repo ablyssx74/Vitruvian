@@ -82,6 +82,7 @@
 #include "ServerPicture.h"
 #include "ServerProtocol.h"
 #include "Window.h"
+#include "LayerWindow.h"
 #include "WorkspacesView.h"
 
 
@@ -835,8 +836,10 @@ ServerWindow::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			uint32 flags;
 			if (link.Read<uint32>(&flags) == B_OK) {
 				// test if flags are valid
-				status = (flags & ~Window::ValidWindowFlags()) == 0
-					? B_OK : B_BAD_VALUE;
+				uint32 valid = Window::ValidWindowFlags();
+				if (layer_windows_enabled())
+					valid |= kLayerWindowFlag;
+				status = (flags & ~valid) == 0 ? B_OK : B_BAD_VALUE;
 			}
 
 			if (status == B_OK && !fWindow->IsOffscreenWindow())

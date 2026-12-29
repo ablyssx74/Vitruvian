@@ -36,6 +36,7 @@ public:
 	virtual	bool				MouseDown(BMessage* message, BPoint where,
 									int32 lastHitRegion, int32& clickCount,
 									int32& _hitRegion);
+	virtual	bool				BeginDrag(BPoint where);
 	virtual	void				MouseUp(BMessage* message, BPoint where);
 	virtual	void				MouseMoved(BMessage *message, BPoint where,
 									bool isFake);

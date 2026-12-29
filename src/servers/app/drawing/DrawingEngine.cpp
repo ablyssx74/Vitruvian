@@ -1388,6 +1388,14 @@ DrawingEngine::ReadBitmap(ServerBitmap* bitmap, bool drawCursor, BRect bounds)
 
 	if (fReadOverlay != NULL)
 		fReadOverlay->Compose(bitmap, bounds);
+	// transparent windows are not in the screen's buffer
+	if (result == B_OK && (bitmap->ColorSpace() == B_RGB32
+			|| bitmap->ColorSpace() == B_RGBA32)
+		&& bitmap->Width() >= bounds.IntegerWidth() + 1
+		&& bitmap->Height() >= bounds.IntegerHeight() + 1) {
+		fGraphicsCard->BlendLayersInto((uint8*)bitmap->Bits(),
+			bitmap->BytesPerRow(), bounds);
+	}
 
 	if (drawCursor) {
 		ServerCursorReference cursorRef = fGraphicsCard->Cursor();

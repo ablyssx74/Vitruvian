@@ -16,6 +16,8 @@
 #define WINDOW_H
 
 
+#include <memory>
+
 #include "RegionPool.h"
 #include "ServerBitmap.h"
 #include "ServerWindow.h"
@@ -81,6 +83,8 @@ class OverlayPlane;
 class ViewSwapChain;
 class Screen;
 class WindowBehaviour;
+struct CompositeLayer;
+struct LayerSurface;
 class WorkspacesView;
 
 // TODO: move this into a proper place
@@ -144,6 +148,27 @@ public:
 			View*				ViewAt(const BPoint& where);
 
 	virtual	bool				IsOffscreenWindow() const { return false; }
+			// a transparent window has pixels of its own (see LayerWindow.h)
+			bool				IsLayerWindow() const { return fLayer != NULL; }
+			// a layer window that keeps its tab and border: only its content
+			// is a layer, the decorator draws on the screen as for any window
+			// (not the layer of a window that is being dragged see-through)
+			bool				IsBorderedLayer() const;
+			// the part of the visible region the windows below cannot use
+			void				GetOpaqueRegion(BRegion& region);
+			// the engine its tab and border draw with: the screen's, also while the window has a layer
+			// of its own (that layer's engine is deleted when a drag ends)
+			DrawingEngine*		DecoratorEngine() const
+									{ return fScreenEngine.IsSet() ? fScreenEngine.Get() : fDrawingEngine.Get(); }
+			bool				WantsLayer(uint32 originalFlags,
+									window_look look) const;
+			uint32				OriginalFlags() const { return fOriginalFlags; }
+			// it does not take the mouse where it is (nearly) clear
+			bool				PassesMouseThrough(const BPoint& where) const;
+			// transparent black: the client draws its content again
+			void				ClearLayerRegion(const BRegion& region);
+			// for the screen compositor
+			void				DescribeLayer(CompositeLayer& layer);
 
 			void				GetEffectiveDrawingRegion(View* view,
 									BRegion& region);
@@ -227,6 +252,7 @@ public:
 			void				CopyContents(BRegion* region,
 									int32 xOffset, int32 yOffset);
 
+			bool				BeginServerDrag(BPoint where);
 			void				MouseDown(BMessage* message, BPoint where,
 									const ClickTarget& lastClickTarget,
 									int32& clickCount,
@@ -433,6 +459,20 @@ protected:
 								fWindowBehaviour;
 			ObjectDeleter<View>	fTopView;
 			::ServerWindow*		fWindow;
+			// (before fDrawingEngine: a layer's engine is destroyed before its layer)
+			std::unique_ptr<LayerSurface> fLayer;
+			ObjectDeleter<DrawingEngine> fScreenEngine;
+			void				_UpdateLayer();
+			void				_SyncLayer();
+public:
+			// while dragged see-through (Effects.h)
+			bool				BeginDragLayer(const BRect& rect, const uint8* pixels, uint32 stride,
+									const BRect& pixelsRect);
+			void				EndDragLayer();
+			// draws the parts of the tab and border in \a region, which the
+			// screen did not have, into the drag layer
+			void				PaintDragBorder(const BRegion& region);
+private:
 			ObjectDeleter<DrawingEngine>
 								fDrawingEngine;
 			::Desktop*			fDesktop;
