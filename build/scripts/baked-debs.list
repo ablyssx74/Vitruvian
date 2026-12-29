@@ -1,9 +1,9 @@
 # Packages baked into the image (installed as local debs).
 # repo (under github.com/ablyssx74) | release tag | file | md5
 # bake.sh downloads any that are missing from the build dir and checks the md5.
-hDesktop | vitruvian-1.4.37-42 | hdesktop-vitruvian_1.4.37-42_amd64.deb | 562c3f00ed79b7b78eeeba1f7cef5e1e
+hDesktop | vitruvian-1.4.37-43 | hdesktop-vitruvian_1.4.37-43_amd64.deb | 2ce7512dff013ecebc2a3a4c2236267a
 hDesktop | vitruvian-icon-themes-2 | snaketracker-icon-themes_2_all.deb | d30ee572691a07eca027e59dd10cca8c
-haiku | snaketracker-vitruvian-1.0.102-37 | snaketracker_1.0.102-37_amd64.deb | 8f85acd6eff5d8effbf1bcf3a843d146
+haiku | snaketracker-vitruvian-1.0.102-38 | snaketracker_1.0.102-38_amd64.deb | 52c7e4b4136865cafb73515418096bad
 haiku | xfwm-themes-vitruvian-1.0.22-4 | xfwm-themes-vitruvian_1.0.22-4_amd64.deb | 963af8ec0f10edb78c50aada94179f6d
 Pe | v2.5.0-git92f20d8-7-vitruvian | pe_2.5.0+git92f20d8-7_amd64.deb | e8c87be60e0c54baa92f409233a0f268
 hTV | v1.3.5-6-vitruvian | htv_1.3.5-6_amd64.deb | 1135d9a066d122c8fbf53e545be03ed3
