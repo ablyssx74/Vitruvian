@@ -2291,8 +2291,10 @@ x_start_server()
 		}
 		if (chdir(sUserHome) != 0 && chdir("/") != 0)
 			_exit(126);
+		// -s 0: no screen saver of its own. It only sees input to X windows, and switched the screens off
+		// after 10 minutes while native programs were in use; the system's screen saver is in charge.
 		execl(kXServer, "Xvitr", number, "-auth", sXAuthPath, "-listenfd",
-			fdText, "-nolisten", "tcp", "-noreset", (char*)NULL);
+			fdText, "-nolisten", "tcp", "-noreset", "-s", "0", (char*)NULL);
 		fprintf(stderr, "janus_session: execl(%s): %s\n", kXServer,
 			strerror(errno));
 		_exit(127);
