@@ -36,6 +36,7 @@
 #include "BitmapManager.h"
 #include "Desktop.h"
 #include "DrawingEngine.h"
+#include "Effects.h"
 #include "HWInterface.h"
 #include "OverlayPlane.h"
 #include "ServerApp.h"
@@ -1219,7 +1220,11 @@ ViewSwapChain::Present(int32 token, int32 index, const BRegion& damage,
 	// the view: what the plane was given still holds.
 	BRegion lazyClipping;
 	BRegion visibleRegion;
-	PlaneConsumer* plane = fPlane;
+	// (a window in an effect draws all of it itself)
+	const bool held = effects_holds(fOwnerWindow);
+	if (held)
+		Hide(false, "window effect");
+	PlaneConsumer* plane = held ? NULL : fPlane;
 	const bool steady = clipping == NULL && plane != NULL && plane->Active()
 		&& plane->Token() == frame.token
 		&& plane->Destination() == frame.destination;
@@ -1246,7 +1251,7 @@ ViewSwapChain::Present(int32 token, int32 index, const BRegion& damage,
 
 	// Neither consumer runs under our lock: both take others.
 	bool shown = false;
-	if (fPlane != NULL)
+	if (fPlane != NULL && !held)
 		shown = fPlane->Show(frame);
 	if (shown) {
 		// The plane or layer shows it: the shadow no longer matches, and a
@@ -1878,6 +1883,23 @@ ViewSwapChain::Hide(bool redraw, const char* reason)
 		BRegion dirty(destination);
 		owner->MarkContentDirtyAsync(dirty);
 	}
+}
+
+
+void
+ViewSwapChain::MoveToScreen(DrawingEngine* engine)
+{
+	if (fPlane == NULL || !fPlane->Active() || fOwnerWindow == NULL || fView == NULL || engine == NULL)
+		return;
+
+	BRegion region;
+	fOwnerWindow->GetEffectiveDrawingRegion(fView, region);
+	Hide(false, "window effect");
+	if (region.CountRects() == 0 || !engine->LockParallelAccess())
+		return;
+	engine->ConstrainClippingRegion(&region);
+	Redraw(engine, region);
+	engine->UnlockParallelAccess();
 }
 
 

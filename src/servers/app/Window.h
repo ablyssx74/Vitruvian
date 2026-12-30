@@ -500,6 +500,10 @@ protected:
 			bigtime_t			fWatchThreadTime = 0;
 			void				_SyncLayer();
 public:
+			// (for Effects; no new members: decorator add-ons know the layout)
+			void				MoveSwapChainsToScreen();
+			// a layer window's finished pixels, into a picture of rect (screen coordinates)
+			void				CopyLayerContent(uint8* bits, int32 stride, const BRect& rect);
 			// while dragged see-through (Effects.h)
 			bool				BeginDragLayer(const BRect& rect, const uint8* pixels, uint32 stride,
 									const BRect& pixelsRect);

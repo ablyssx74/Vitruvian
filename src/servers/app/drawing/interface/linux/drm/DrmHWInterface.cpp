@@ -6069,12 +6069,17 @@ blend_mesh(const CompositeLayer& layer, const clipping_rect& r, uint8* dst, ptrd
 	mesh.ForEachPixel(r.left, r.top, r.right, r.bottom, [&](int x, int y, int u, int v) {
 		const uint8* s = source + (ptrdiff_t)v * layer.stride + (ptrdiff_t)u * 4;
 		uint8* d = dst + (ptrdiff_t)(y - dstTop) * dstStride + (ptrdiff_t)(x - dstLeft) * 4;
-		if (a == 255) {
+		// (opacity 0: the picture's own alpha, as for a flat layer)
+		const uint32 own = layer.opacity != 0 ? a : s[3];
+		if (own == 255) {
 			d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = 255;
 			return;
 		}
+		if (own == 0)
+			return;
+		const uint32 rest = own == a ? na : 255 - own;
 		for (int c = 0; c < 3; c++) {
-			const uint32 t = s[c] * a + d[c] * na + 128;
+			const uint32 t = s[c] * own + d[c] * rest + 128;
 			d[c] = (uint8)((t + (t >> 8)) >> 8);
 		}
 		d[3] = 255;

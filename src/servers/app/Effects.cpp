@@ -342,9 +342,10 @@ effects_begin_drag(Desktop* desktop, Window* window, const BRegion& screen, BPoi
 {
 	const bool seeThrough = effect_enabled("drag_transparency");
 	const bool wobbly = effect_enabled("wobbly");
-	if (sGhost.window != NULL || window->IsLayerWindow() || window->ServerWindow()->IsDirectlyAccessing()
-		|| !layer_windows_enabled() || !composite_blends_on(desktop->HWInterface())
-		|| (!seeThrough && !wobbly))
+	// (a transparent window keeps its own alpha: see-through dragging adds nothing to it)
+	const bool layered = window->IsLayerWindow();
+	if (sGhost.window != NULL || !layer_windows_enabled() || !composite_blends_on(desktop->HWInterface())
+		|| (!seeThrough && !wobbly) || (layered && !wobbly))
 		return false;
 
 	BRegion full;
@@ -356,32 +357,45 @@ effects_begin_drag(Desktop* desktop, Window* window, const BRegion& screen, BPoi
 	const BRect rect = full.Frame();
 	const BRect bounds = onScreen.Frame();
 
-	// what the screen shows of it now, to start with
-	UtilityBitmap* picture = new(std::nothrow) UtilityBitmap(bounds.OffsetToCopy(B_ORIGIN), B_RGBA32, 0);
-	if (picture == NULL)
-		return false;
+	// (a BDirectWindow is told nothing: what it shows goes through the app_server too, and a program told to stop
+	// direct access stops drawing altogether)
+	window->MoveSwapChainsToScreen();
+
 	bool began = false;
-	DrawingEngine* engine = desktop->GetDrawingEngine();
-	if (picture->Bits() != NULL && engine->LockExclusiveAccess()) {
-		const status_t status = engine->ReadBitmap(picture, false, bounds);
-		engine->UnlockExclusiveAccess();
-		if (status == B_OK) {
-			sGhost.desktop = desktop;
-			sGhost.window = window;
-			sGhost.opacity = seeThrough
-				? (uint8)(effect_value("drag_opacity", 70, 20, 95) * 255 / 100) : 255;
-			began = window->BeginDragLayer(rect, picture->Bits(), picture->BytesPerRow(), bounds);
-			if (!began) {
-				sGhost.desktop = NULL;
-				sGhost.window = NULL;
+	if (layered) {
+		// it has pixels of its own already, with their alpha
+		sGhost.desktop = desktop;
+		sGhost.window = window;
+		sGhost.opacity = 0;
+		began = window->BeginDragLayer(rect, NULL, 0, bounds);
+	} else {
+		// what the screen shows of it now, to start with
+		UtilityBitmap* picture = new(std::nothrow) UtilityBitmap(bounds.OffsetToCopy(B_ORIGIN), B_RGBA32, 0);
+		DrawingEngine* engine = desktop->GetDrawingEngine();
+		if (picture != NULL && picture->Bits() != NULL && engine->LockExclusiveAccess()) {
+			const status_t status = engine->ReadBitmap(picture, false, bounds);
+			engine->UnlockExclusiveAccess();
+			if (status == B_OK) {
+				sGhost.desktop = desktop;
+				sGhost.window = window;
+				sGhost.opacity = seeThrough
+					? (uint8)(effect_value("drag_opacity", 70, 20, 95) * 255 / 100) : 255;
+				began = window->BeginDragLayer(rect, picture->Bits(), picture->BytesPerRow(), bounds);
 			}
 		}
+		if (picture != NULL)
+			picture->ReleaseReference();
 	}
-	picture->ReleaseReference();
+	if (!began) {
+		sGhost.desktop = NULL;
+		sGhost.window = NULL;
+	}
 	if (began) {
 		// the screen did not have what was off it
+		// (a transparent window has no tab or border in its own pixels: all of it is drawn)
 		BRegion offScreen(full);
-		offScreen.Exclude(&screen);
+		if (!layered)
+			offScreen.Exclude(&screen);
 		if (offScreen.CountRects() > 0)
 			window->PaintDragBorder(offScreen);
 	}
@@ -422,6 +436,7 @@ struct LampPicture {
 	std::shared_ptr<std::vector<uint8> >	pixels;
 	BRect									rect;
 	std::vector<std::pair<int, int> >		spans;
+	bool									perPixel;	// of a transparent window: its alpha counts
 };
 
 // (guarded by the all window lock)
@@ -441,11 +456,17 @@ static struct {
 
 
 bool
+effects_holds(const Window* window)
+{
+	return window != NULL && (sGhost.window == window || sLamp.window == window);
+}
+
+
+bool
 effects_lamp_capture(Desktop* desktop, Window* window, const BRegion& screen)
 {
 	sPictures.erase(window);
-	if (!layer_windows_enabled() || !composite_blends_on(desktop->HWInterface()) || !effect_enabled("magic_lamp")
-		|| window->IsLayerWindow() || window->ServerWindow()->IsDirectlyAccessing())
+	if (!layer_windows_enabled() || !composite_blends_on(desktop->HWInterface()) || !effect_enabled("magic_lamp"))
 		return false;
 
 	// (only a window that shows whole: the screen has no picture of what is covered)
@@ -457,7 +478,10 @@ effects_lamp_capture(Desktop* desktop, Window* window, const BRegion& screen)
 	if (covered.CountRects() > 0 || window->VisibleRegion().CountRects() == 0)
 		return false;
 
+	window->MoveSwapChainsToScreen();
+
 	LampPicture picture;
+	picture.perPixel = window->IsLayerWindow();
 	picture.rect = full.Frame();
 	const BRect bounds = window->VisibleRegion().Frame();
 	const int32 width = picture.rect.IntegerWidth() + 1, height = picture.rect.IntegerHeight() + 1;
@@ -477,6 +501,13 @@ effects_lamp_capture(Desktop* desktop, Window* window, const BRegion& screen)
 			for (int32 line = 0; line <= bounds.IntegerHeight(); line++) {
 				memcpy(&(*picture.pixels)[((size_t)(y + line) * width + x) * 4],
 					shot->Bits() + (size_t)line * shot->BytesPerRow(), (size_t)(bounds.IntegerWidth() + 1) * 4);
+			}
+			if (picture.perPixel) {
+				// the tab and border are on the screen and solid, the content is in the window's own pixels
+				for (size_t i = 3; i < picture.pixels->size(); i += 4)
+					(*picture.pixels)[i] = (*picture.pixels)[i - 3] | (*picture.pixels)[i - 2]
+						| (*picture.pixels)[i - 1] ? 255 : 0;
+				window->CopyLayerContent(&(*picture.pixels)[0], width * 4, picture.rect);
 			}
 			spans_of(full, picture.spans);
 			sPictures[window] = picture;
@@ -500,7 +531,9 @@ lamp_thread(void* data)
 			break;
 		more = sLamp.window != NULL && sLamp.generation == run.generation;
 		if (more)
-			more = run.desktop->StepLampEffect(system_time() - sLamp.start >= sLamp.duration + kLampLinger);
+			// (a see-through picture over its window would show it twice: it goes at once)
+			more = run.desktop->StepLampEffect(system_time() - sLamp.start
+				>= sLamp.duration + (sLamp.picture.perPixel ? 30000 : kLampLinger));
 		run.desktop->UnlockAllWindows();
 	}
 	return 0;
@@ -634,7 +667,7 @@ effects_lamp_layer(const Desktop* desktop, CompositeLayer& layer)
 	layer.stride = mesh->width * 4;
 	layer.origin = &(*sLamp.picture.pixels)[0] - (ptrdiff_t)mesh->top * layer.stride - (ptrdiff_t)mesh->left * 4;
 	layer.keepAlive = sLamp.picture.pixels;
-	layer.opacity = 255;
+	layer.opacity = sLamp.picture.perPixel ? 0 : 255;
 	layer.mesh = mesh;
 	return true;
 }

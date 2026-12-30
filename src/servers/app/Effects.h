@@ -45,6 +45,8 @@ Window* effects_ghost(const Desktop* desktop);
 // (grabbed at where), end whether it was one; end adds to drawn what the effect drew outside the window.
 bool effects_begin_drag(Desktop* desktop, Window* window, const BRegion& screen, BPoint where);
 bool effects_end_drag(Window* window, BRegion& drawn);
+// window is part of an effect now: what it shows has to go through its drawing engine, not to a plane of its own
+bool effects_holds(const Window* window);
 
 // how the dragged window is shown
 uint8 effects_opacity();

@@ -697,11 +697,48 @@ Window::DescribeLayer(CompositeLayer& layer)
 	drawing into them. They start as pixels (what the screen shows in pixelsRect), so nothing has to be drawn
 	again; the decorator does not draw meanwhile. The caller holds all windows locked.
 */
+// A transparent window that is dragged keeps its own layer and engine here, while it has one for all of it, tab
+// and border included. (One window at a time; no new member in Window: decorator add-ons know its layout.)
+static LayerSurface* sContentSurface = NULL;
+static DrawingEngine* sContentEngine = NULL;
+
+
+// copies the part that two stores have in common; (x, y) is where the small one is in the big one
+static void
+copy_part(const uint8* from, uint32 fromStride, uint8* to, uint32 toStride, int32 fromWidth, int32 fromHeight,
+	int32 toWidth, int32 toHeight, int32 fromX, int32 fromY, int32 toX, int32 toY)
+{
+	const int32 width = min_c(fromWidth - fromX, toWidth - toX);
+	const int32 height = min_c(fromHeight - fromY, toHeight - toY);
+	for (int32 line = 0; line < height && width > 0; line++) {
+		memcpy(to + (size_t)(toY + line) * toStride + (size_t)toX * 4,
+			from + (size_t)(fromY + line) * fromStride + (size_t)fromX * 4, (size_t)width * 4);
+	}
+}
+
+
+void
+Window::CopyLayerContent(uint8* bits, int32 stride, const BRect& rect)
+{
+	if (fLayer == NULL)
+		return;
+	_SyncLayer();
+	const std::shared_ptr<LayerStore> store = fLayer->store;
+	const BRect own = fLayer->RectFor(fFrame);
+	const int32 x = (int32)(own.left - rect.left), y = (int32)(own.top - rect.top);
+	copy_part(store->shown, store->stride, bits, stride, store->width, store->height,
+		rect.IntegerWidth() + 1, rect.IntegerHeight() + 1, max_c(0, -x), max_c(0, -y), max_c(0, x), max_c(0, y));
+}
+
+
 bool
 Window::BeginDragLayer(const BRect& rect, const uint8* pixels, uint32 stride, const BRect& pixelsRect)
 {
-	if (IsLayerWindow() || fDesktop == NULL)
+	const bool layered = IsLayerWindow();
+	if (fDesktop == NULL || sContentSurface != NULL)
 		return false;
+	if (layered)
+		_SyncLayer();
 	LayerSurface* surface = new(std::nothrow) LayerSurface(fDesktop->HWInterface(), rect);
 	if (surface == NULL || surface->store == NULL || surface->store->bits == NULL
 			|| surface->store->shown == NULL || surface->engine == NULL) {
@@ -729,7 +766,17 @@ Window::BeginDragLayer(const BRect& rect, const uint8* pixels, uint32 stride, co
 	// a plane of its own would be on top of everything
 	ReleaseOverlay(false);
 
-	fScreenEngine.SetTo(fDrawingEngine.Detach());
+	if (layered) {
+		const LayerStore& content = *fLayer->store;
+		const int32 x = (int32)surface->outLeft, y = (int32)surface->outTop;
+		copy_part(content.shown, content.stride, store.bits, store.stride, content.width, content.height,
+			store.width, store.height, 0, 0, x, y);
+		copy_part(content.shown, content.stride, store.shown, store.stride, content.width, content.height,
+			store.width, store.height, 0, 0, x, y);
+		sContentEngine = fDrawingEngine.Detach();
+		sContentSurface = fLayer.release();
+	} else
+		fScreenEngine.SetTo(fDrawingEngine.Detach());
 	fDrawingEngine.SetTo(surface->engine);
 	fLayer.reset(surface);
 	fWindow->ResyncDrawState();
@@ -808,6 +855,30 @@ Window::EndDragLayer()
 	// drawn again: until a program has done that, its window would show what was there before.
 	const BRect rect = fLayer->RectFor(fFrame);
 	const std::shared_ptr<LayerStore> store = fLayer->store;
+
+	if (sContentSurface != NULL) {
+		// a transparent window: what it drew meanwhile goes back into its own layer
+		_SyncLayer();
+		const std::shared_ptr<LayerStore> now = fLayer->store;
+		const std::shared_ptr<LayerStore> content = sContentSurface->store;
+		const int32 x = (int32)fLayer->outLeft, y = (int32)fLayer->outTop;
+		copy_part(now->shown, now->stride, content->bits, content->stride, now->width, now->height,
+			content->width, content->height, x, y, 0, 0);
+		copy_part(now->shown, now->stride, content->shown, content->stride, now->width, now->height,
+			content->width, content->height, x, y, 0, 0);
+		// (the engine that goes is deleted before its layer)
+		fDrawingEngine.SetTo(sContentEngine);
+		fLayer.reset(sContentSurface);
+		sContentEngine = NULL;
+		sContentSurface = NULL;
+		_SyncLayer();
+		fWindow->ResyncDrawState();
+		fContentRegionValid = false;
+		fVisibleContentRegionValid = false;
+		fEffectiveDrawingRegionValid = false;
+		return;
+	}
+
 	fDrawingEngine.SetTo(fScreenEngine.Detach());
 	fLayer.reset();
 

@@ -235,6 +235,18 @@ Window::SetClipping(BRegion* stillAvailableOnScreen)
 }
 
 
+/*!	A plane is on top of everything and is not in the screen's buffer: for an effect, the frames shown on planes
+	go back to the window's drawing engine. All windows locked.
+*/
+void
+Window::MoveSwapChainsToScreen()
+{
+	BAutolock locker(fSwapChainLock);
+	for (size_t i = 0; i < fSwapChains.size(); i++)
+		fSwapChains[i]->MoveToScreen(fDrawingEngine.Get());
+}
+
+
 void
 Window::FlushSwapChains()
 {

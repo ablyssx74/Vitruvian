@@ -166,6 +166,8 @@ public:
 			// window lock held.
 			void				Compose(ServerBitmap* target,
 									const BRect& bounds);
+			// off its plane, and drawn with engine instead (for an effect)
+			void				MoveToScreen(DrawingEngine* engine);
 			// The window changed under a plane.
 			void				Revalidate();
 			void				Detach();
