@@ -98,22 +98,26 @@ unhide() { # unhide LAYER PATH: drop the mark from the folders above the removed
 	done
 }
 
-# Empty opaque folders over folders that the image has files in: left by sweeps that did not call unhide, they hide
-# those files (a program's library, helper programs). Deepest first, so that a parent that only held them goes too.
+# Opaque folders with no file anywhere in them, over folders that the image has files in: left by sweeps that did not
+# call unhide, they hide those files (a program's library, helper programs, its pictures). Such a folder can hold a whole
+# tree of empty folders, which only the top one marks: the tree goes as one.
+has_files() { [ -n "$(find "$1" ! -type d 2>/dev/null | head -n 1)" ]; }
 repair_hidden() {
 	for layer in usr system; do
 		U=$DATA/$layer-layer/upper
 		[ -d "$U" ] || continue
-		find "$U" -mindepth 1 -depth -type d -empty 2>/dev/null > /run/vos-overlay-empty.list
+		# parents before what is in them
+		find "$U" -mindepth 1 -type d 2>/dev/null > /run/vos-overlay-dirs.list
 		while IFS= read -r d; do
 			rel=${d#"$U"/}
-			opaque "$d" || continue
-			[ -d "$NEW/$layer/$rel" ] && [ -n "$(ls -A "$NEW/$layer/$rel" 2>/dev/null)" ] || continue
+			[ -d "$d" ] && opaque "$d" || continue
+			! has_files "$d" && [ -d "$NEW/$layer/$rel" ] && has_files "$NEW/$layer/$rel" || continue
 			if [ "$MODE" = check ]; then say "hides the image's files: /$layer/$rel"
-			elif rmdir -- "$d"; then copies=$((copies + 1)); say "removed the empty folder that hid the image's /$layer/$rel"
+			elif find "$d" -depth -type d -exec rmdir -- {} \; && [ ! -e "$d" ]; then
+				copies=$((copies + 1)); say "removed the empty folder that hid the image's /$layer/$rel"
 			fi
-		done < /run/vos-overlay-empty.list
-		rm -f /run/vos-overlay-empty.list
+		done < /run/vos-overlay-dirs.list
+		rm -f /run/vos-overlay-dirs.list
 	done
 }
 
