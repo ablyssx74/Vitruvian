@@ -311,26 +311,54 @@ sync_dpkg_status() {
 	mv -f "$_new" /var/lib/dpkg/status
 	flock -u 8 2>/dev/null || true
 }
+# Never delete anything in a layer's upper directory while the overlay is mounted: the kernel keeps the entry it had, and
+# the next write to that name fails ("Cannot open: File exists", "Stale file handle") until a restart. That happens to an
+# image file a bundle replaced after something had copied it up (an attribute or mode change is enough). So the image's
+# file is COPIED back over the bundle's, through the overlay. The copy is listed for the initramfs, which deletes it at
+# the next boot, before the layers are mounted (the list it already reads for bundles an upgrade dropped).
+LATER=$REG/.pending-drop/_restored
+later() {
+	mkdir -p "$LATER"
+	grep -qxF "$1" "$LATER/files" 2>/dev/null || printf '%s\n' "$1" >> "$LATER/files"
+}
+# $1 = a replaced file, $2 = a view of the image without the layers over it
+restore_image_file() {
+	case $1 in /system/bin/*) _o=$2/usr/bin/${1#/system/bin/} ;; /system/lib/*) _o=$2/usr/lib/${1#/system/lib/} ;; *) _o=$2$1 ;; esac
+	# the image (a newer one) may not have it any more
+	[ -e "$_o" ] || [ -L "$_o" ] || { rm -f "$1"; return; }
+	rm -f "$1.vos-new" && cp -a "$_o" "$1.vos-new" && mv -fT "$1.vos-new" "$1" || { rm -f "$1.vos-new"; return 1; }
+}
 rm_bundle_files() {
-	n=0
+	n=0; _stale=0; _view=; _back=$REG/.restored.$$
+	: > "$_back"
+	if [ -s "$1/replaced" ]; then
+		# a bind of / without the mounts on it shows the slot itself
+		_view=$(mktemp -d /run/vos-bundle-image.XXXXXX) && mount --bind / "$_view" || die "cannot get a view of the system image"
+	fi
 	while IFS= read -r f; do
-		if [ -f "$1/replaced" ] && grep -qxF "$f" "$1/replaced"; then
-			case "$f" in /system/bin/*) _u=/data/usr-layer/upper/bin/${f#/system/bin/} ;; /system/lib/*) _u=/data/usr-layer/upper/lib/${f#/system/lib/} ;; /system/*) _u=/data/system-layer/upper${f#/system} ;; /usr/*) _u=/data/usr-layer/upper${f#/usr} ;; *) continue ;; esac
-			# Delete it through the overlay first, so the kernel drops its view of the file even when a program
-			# still has it open or running (deleting only in the layer behind the overlay's back left the old
-			# file visible, and installing again failed with "Cannot open: File exists"). That leaves a whiteout
-			# in the layer, which is then removed too so the image's original shows again.
-			rm -f "$f" 2>/dev/null || true
-			rm -f "$_u" && n=$((n + 1)) || true
+		if [ -n "$_view" ] && grep -qxF "$f" "$1/replaced"; then
+			later "$f"
+			if restore_image_file "$f" "$_view" 2>/dev/null; then n=$((n + 1)); printf '%s\n' "$f" >> "$_back"; else _stale=$((_stale + 1)); fi
+		elif rm -f "$f" 2>/dev/null; then
+			n=$((n + 1))
 		else
-			rm -f "$f" && n=$((n + 1)) || true
+			later "$f"; _stale=$((_stale + 1))
 		fi
 	done < "$1/files"
+	[ -z "$_view" ] || { umount "$_view" && rmdir "$_view"; } 2>/dev/null || true
 	# the directories the bundle created, deepest first, only if now empty
 	[ -f "$1/dirs" ] && sort -r "$1/dirs" | while IFS= read -r x; do rmdir "$x" 2>/dev/null || true; done
-	# the kernel may still remember the names it saw before the layer changed underneath it
-	[ -f "$1/replaced" ] && [ -s "$1/replaced" ] && { sync; echo 2 > /proc/sys/vm/drop_caches 2>/dev/null || true; }
+	set_program_attrs "$_back"; rm -f "$_back"
+	[ $_stale = 0 ] || log "warning: $_stale file(s) could not be put back now: restart the computer to finish removing them"
 	return 0
+}
+# $1 = the files about to be installed (by the name the folder links lead to): the next boot must not delete them
+keep_at_boot() {
+	for _l in "$REG"/.pending-drop/*/files; do
+		[ -f "$_l" ] || continue
+		sed "$alias" "$_l" | paste "$_l" - | awk -F '\t' 'FILENAME == ARGV[1] { new[$0] = 1; next } !($2 in new) { print $1 }' "$1" - > "$_l.new"
+		mv -f "$_l.new" "$_l"
+	done
 }
 
 # The bundles that would be left without something they need if $1 were removed, one per line. Only the ones that stay are
@@ -598,6 +626,13 @@ if [ $conf != 0 ]; then
 	if [ -n "${deplist:-}" ]; then writable; autoremove_deps; sync_dpkg_status; fi
 	die "$name conflicts with what is installed ($conf files); nothing was changed"
 fi
+# a file with no links is a dead entry of the overlay (an older vos-bundle left those behind): only a restart clears it
+dead=$(xargs -r -d '\n' stat -c '%h %n' < "$st/there" 2>/dev/null | sed -n 's/^0 //p')
+if [ -n "$dead" ]; then
+	if [ -n "${deplist:-}" ]; then writable; autoremove_deps; sync_dpkg_status; fi
+	printf '%s\n' "$dead" | head -5 | sed 's/^/  /' >&2
+	die "restart the computer, then install $name again: the file(s) above are left over from an earlier removal and cannot be written until then (nothing was changed)"
+fi
 if [ -s "$st/replaced" ]; then
 	log "It replaces $(grep -c . "$st/replaced") file(s) of the system image (removing it brings the originals back):"
 	head -5 "$st/replaced" | sed 's/^/  /'
@@ -616,12 +651,14 @@ case "$src" in *.deb) dpkg-deb -f "$src" > "$REG/$name/control" ;; esac
   [ -z "${kargs:-}" ] || printf 'kernel_args=%s\n' "$kargs"
   [ -z "${post:-}" ] || printf 'post=%s\n' "$post"
   [ -z "${VOS_BUNDLE_AUTO:-}" ] || printf 'auto=1\n'; } > "$REG/$name/info"
+sed "$alias" "$st/files" > "$st/new"
+keep_at_boot "$st/new"
 sync
 writable
 [ "$count" -lt 500 ] || log "Copying $count files ..."
 sed 's|^/||' "$st/dirs" > "$st/tarlist"; sed 's|^/||' "$st/files" >> "$st/tarlist"
 tar -C "$st/payload" -cf - --no-recursion --xattrs -T "$st/tarlist" | tar -C / -xpf - --xattrs \
-	|| { rm_bundle_files "$REG/$name"; rm -rf "$REG/$name"; die "copying failed; rolled back"; }
+	|| { rm_bundle_files "$REG/$name"; rm -rf "$REG/$name"; die "copying failed; rolled back. If it says \"File exists\" or \"Stale file handle\" above, restart the computer and install again"; }
 sync
 run_post "${post:-}"
 set_program_attrs "$st/files"
